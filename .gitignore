@@ -5,3 +5,4 @@
 *.user
 *.d
 /package/
+/build-addons/

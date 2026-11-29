@@ -2654,11 +2654,26 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 	   drives the connected (HDMI) display: native is that display. */
 	if (fullscreen && GSGDRM_GetOutputSize(&drm_width, &drm_height))
 	{
-		if (mode == -2 || fullscreen == 2)
+		/* Native means the output size, the other modes keep the
+		   requested resolution and the presenter scales it. */
+		if (mode == -2)
 		{
+			const char *env = getenv("Q2_GSG_NATIVE_MAX_HEIGHT");
+			int max_height = env ? atoi(env) : 600;
+			int divisor = 1;
+
+			/* Rendering 1080p in software is too slow and starves
+			   the sound mixer: render an integer fraction of the
+			   output (960x540 for 1920x1080) and let the presenter
+			   scale it up. Q2_GSG_NATIVE_MAX_HEIGHT=0 disables this. */
+			while (max_height > 0 && drm_height / divisor > max_height)
+			{
+				divisor++;
+			}
+
 			drm_native = true;
-			*pwidth = drm_width;
-			*pheight = drm_height;
+			*pwidth = (drm_width / divisor) & ~7;
+			*pheight = drm_height / divisor;
 		}
 
 		/* The window just has to cover the SDL display, the presenter
@@ -2685,7 +2700,7 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 
 	if (fullscreen == 2
 #ifdef GSG_DIRECT_DRM
-			&& !drm_native
+			&& drm_width == 0
 #endif
 			)
 	{

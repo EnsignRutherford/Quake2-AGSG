@@ -135,11 +135,15 @@ if [ "$debug" -eq 1 ]; then
         exit 73
     fi
 
-    # Unbuffered stdout/stderr in the game, more SDL logging, library loads
-    # into a separate file ($debug_log.ld.<pid>).
+    # Unbuffered stdout/stderr in the game, library loads into a separate
+    # file ($debug_log.ld.<pid>). Verbose SDL logging slows the game down a
+    # lot, so it is only enabled when the gsg-debug file contains "verbose".
     Q2_GSG_DEBUG=1
-    SDL_LOGGING='*=verbose'
-    export Q2_GSG_DEBUG SDL_LOGGING
+    if grep -q verbose "$APP_DIR/gsg-debug" 2>/dev/null; then
+        SDL_LOGGING='*=verbose'
+        export SDL_LOGGING
+    fi
+    export Q2_GSG_DEBUG
 
     {
         echo "GSGDBG launcher: date=$(date 2>/dev/null)"

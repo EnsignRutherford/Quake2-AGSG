@@ -45,8 +45,9 @@ baseq2/game.so         game module
 lib/libSDL2-2.0.so.0   SDK SDL 2.28.5 (KMSDRM)
 gamecontrollerdb.txt   controller mappings
 run-quake2.sh          launcher
-gsg-debug              empty marker: enables gsg-debug.log (delete to disable)
 ```
+
+To enable the debug log, create an empty `gsg-debug` file next to `quake2`.
 
 ## Install
 
@@ -103,19 +104,42 @@ original CRTC is restored on exit. If anything fails it falls back to the SDL
 renderer. The log line `GameStation: direct DRM presenter on connector ...`
 shows which output was taken.
 
-"Native fullscreen" (video menu, `r_mode -2`) uses the size of that output
-(e.g. 1920x1080 on HDMI, 1024x600 on the panel) as the render resolution, not
-SDL's desktop size (SDL only sees the panel). The log shows
-`GameStation: native output WxH.`. 1080p is heavy for a software renderer; a
-lower mode (e.g. 640x480 or 1024x576) is scaled to fit and runs faster.
+"Fullscreen window" and `r_mode -2` ("auto") use the size of that output
+(e.g. 1920x1080 on HDMI, 1024x600 on the panel) as the basis for the render
+resolution, not SDL's desktop size (SDL only sees the panel). The other video
+modes (and "native fullscreen") render at the chosen resolution, which is
+scaled to fit. Software rendering at 1080p is too slow and makes the sound
+stutter, so an output taller than 600 lines is rendered at an integer fraction
+(1920x1080 becomes 960x540) and scaled up by the presenter. Set
+`Q2_GSG_NATIVE_MAX_HEIGHT` to change the limit (`0` = true native size). The
+log shows `GameStation: native output WxH.`.
+
+## Mission packs
+
+`xatrix/game.so` (The Reckoning), `rogue/game.so` (Ground Zero) and
+`zaero/game.so` (Zaero, unofficial) are built from the Yamagi repositories
+`yquake2/xatrix`, `yquake2/rogue` and `yquake2/zaero` (pinned commits) by
+`platform/gamestation-go-build-addons.sh`, run after the main build, with the
+same toolchain and flags. Copy the whole package to the device, put each
+pack's data (its `pak0.pak` etc.) in `<data>/xatrix`, `<data>/rogue` or
+`<data>/zaero` next to `baseq2`, and start it with `+set game <name>`:
+
+```
+/sdcard/bin/quake2/run-quake2.sh -j /sdcard/Games/Quake/GAMEDATAQuake2/baseq2 +set game rogue
+```
+
+Each pack keeps its config and saves in `<data>/yq2/<name>/`.
 
 ## Debug log
 
-An empty file named `gsg-debug` next to `quake2` (the package ships one) makes
-`run-quake2.sh` write `gsg-debug.log` in the same folder; delete the file to
-turn logging off. No command-line option is needed. The log holds a launcher header (paths, DRM connector
+An empty file named `gsg-debug` next to `quake2` (the package does not ship
+one) makes `run-quake2.sh` write `gsg-debug.log` in the same folder; delete the
+file to turn logging off. Logging slows the game down (unbuffered writes to the
+SD card, `LD_DEBUG`), so leave the file out for normal play. No command-line
+option is needed. If the file contains the word `verbose`, SDL verbose logging
+is added, which is much slower still. The log holds a launcher header (paths, DRM connector
 status/modes, checksums), the game's unbuffered stdout/stderr (including the
-`GameStation: ...` presenter stages and SDL verbose logging), the exit status
+`GameStation: ...` presenter stages), the exit status
 and the `dmesg` tail. Library loads go to `gsg-debug.log.ld.<pid>`. On a
 crash the game prints the signal, fault address, ARM registers, a backtrace
 and `/proc/self/maps`; with the unstripped binaries from `release/` this
