@@ -74,6 +74,11 @@ if [ -n "$game_dir" ]; then
     fi
 fi
 
+if [ ! -f "$APP_DIR/baseq2/game.so" ] && [ ! -f "$data_root/baseq2/game.so" ]; then
+    echo "run-quake2: baseq2/game.so not found; copy the package's baseq2/ folder next to quake2 ($APP_DIR/baseq2/game.so)" >&2
+    exit 66
+fi
+
 LD_LIBRARY_PATH="$APP_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH
 
