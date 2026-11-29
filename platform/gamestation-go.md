@@ -110,7 +110,8 @@ resolution, not SDL's desktop size (SDL only sees the panel). The other video
 modes (and "native fullscreen") render at the chosen resolution, which is
 scaled to fit. Software rendering at 1080p is too slow and makes the sound
 stutter, so an output taller than 600 lines is rendered at an integer fraction
-(1920x1080 becomes 960x540) and scaled up by the presenter. Set
+no taller than 480 lines (1920x1080 becomes 640x360) and scaled up by the
+presenter; the 1024x600 panel stays native. Set
 `Q2_GSG_NATIVE_MAX_HEIGHT` to change the limit (`0` = true native size). The
 log shows `GameStation: native output WxH.`.
 

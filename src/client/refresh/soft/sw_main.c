@@ -2659,14 +2659,17 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 		if (mode == -2)
 		{
 			const char *env = getenv("Q2_GSG_NATIVE_MAX_HEIGHT");
-			int max_height = env ? atoi(env) : 600;
+			int max_height = env ? atoi(env) : 480;
 			int divisor = 1;
 
-			/* Rendering 1080p in software is too slow and starves
-			   the sound mixer: render an integer fraction of the
-			   output (960x540 for 1920x1080) and let the presenter
-			   scale it up. Q2_GSG_NATIVE_MAX_HEIGHT=0 disables this. */
-			while (max_height > 0 && drm_height / divisor > max_height)
+			/* Software rendering at 1080p (or even 960x540) is too
+			   slow on HDMI and starves the sound mixer: render an
+			   integer fraction of a large output (640x360 for
+			   1920x1080) and let the presenter scale it up. The
+			   1024x600 panel stays native.
+			   Q2_GSG_NATIVE_MAX_HEIGHT=0 disables this. */
+			while (drm_height > 600 && max_height > 0 &&
+					drm_height / divisor > max_height)
 			{
 				divisor++;
 			}
