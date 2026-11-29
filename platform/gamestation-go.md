@@ -49,24 +49,34 @@ run-quake2.sh          launcher
 
 ## Install
 
-Copy the package directory to the device as `/sdcard/bin/quake2/`, and put
-your own game data in `baseq2/`:
+Copy the package directory to the device as `/sdcard/bin/quake2/`. Game data
+is not included; keep it anywhere and pass it with `-j`:
 
 ```
-/sdcard/bin/quake2/baseq2/pak0.pak    (and pak1.pak, pak2.pak, ...)
+/sdcard/bin/quake2/run-quake2.sh -j /sdcard/Games/Quake/GAMEDATAQuake2/baseq2
 ```
 
-Game data is not included. Run `/sdcard/bin/quake2/run-quake2.sh`.
+`/sdcard/Games/Quake/GAMEDATAQuake2/baseq2/pak0.pak` (and `pak1.pak`, ...)
+must exist. `game.so` stays in the package's `baseq2/` folder: the game looks
+for it in the executable's directory (`<package>/baseq2/`) and in the data and
+user `baseq2` folders, so nothing has to be copied into the data folder.
 
 ## Launcher
 
-`run-quake2.sh` prepends `lib/` to `LD_LIBRARY_PATH`, loads
-`gamecontrollerdb.txt` into `SDL_GAMECONTROLLERCONFIG`, switches audio to HDMI
-when a display is connected, and starts the game with
-`+set vid_renderer soft +set r_mode -1 +set r_customwidth 640
-+set r_customheight 480 +set vid_fullscreen 1`. Extra arguments are passed on.
-Config and saves go to `$HOME/.yq2` (`<package>/home` if `HOME` is unset or
-read-only).
+`run-quake2.sh` takes `-j DIR` (also `-j=DIR`/`-jDIR`), either the `baseq2`
+folder or its parent, and passes `-datadir <parent>` to the game. Without `-j`
+the package folder is used. `/sdcard/...` is mapped to `/mnt/sdcard/...` when
+that exists.
+
+Config, savegames, screenshots and console history are kept in
+`<parent of baseq2>/yq2/` (`HOME` is pointed at the data folder and
+`-cfgdir yq2` is used), so `/root/.yq2` is never created.
+
+It also prepends `lib/` to `LD_LIBRARY_PATH`, loads `gamecontrollerdb.txt`
+into `SDL_GAMECONTROLLERCONFIG`, switches audio to HDMI when a display is
+connected, and starts the game with `+set vid_renderer soft +set r_mode -1
++set r_customwidth 640 +set r_customheight 480 +set vid_fullscreen 1`. Other
+arguments are passed on.
 
 Environment overrides: `Q2_GSG_WIDTH`, `Q2_GSG_HEIGHT`, `Q2_GSG_FULLSCREEN`,
 `Q2_GSG_RENDER_DRIVER` (sets `SDL_RENDER_DRIVER`, e.g. `software`).

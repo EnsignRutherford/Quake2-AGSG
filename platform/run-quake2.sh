@@ -1,6 +1,14 @@
 #!/bin/sh
 # Atari GameStation Go launcher for Yamagi Quake II (software renderer only).
-# Install the package as /sdcard/bin/quake2 and put pak0.pak in baseq2/.
+#
+# Usage: run-quake2.sh [-j /sdcard/Games/Quake/GAMEDATAQuake2/baseq2] [quake2 args...]
+#
+# -j (also -j=DIR / -jDIR) names the game-data directory, either the baseq2
+# folder itself or its parent. The game then reads pak0.pak etc. from it and
+# keeps its config, savegames, screenshots and console history in
+# <parent of baseq2>/yq2/ so nothing is written to $HOME (/root/.yq2).
+# Without -j the package folder is used for both.
+# game.so is loaded from <package>/baseq2/ (the executable's own directory).
 
 APP_DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$APP_DIR" || exit 1
@@ -10,16 +18,64 @@ if [ ! -x ./quake2 ] || [ ! -d ./lib ]; then
     exit 1
 fi
 
+# Extract -j and pass everything else through unchanged.
+game_dir=
+expect_dir=0
+count=$#
+while [ "$count" -gt 0 ]; do
+    argument=$1
+    shift
+    count=$((count - 1))
+    if [ "$expect_dir" -eq 1 ]; then
+        game_dir=$argument
+        expect_dir=0
+        continue
+    fi
+    case $argument in
+        -j) expect_dir=1 ;;
+        -j=*) game_dir=${argument#-j=} ;;
+        -j?*) game_dir=${argument#-j} ;;
+        *) set -- "$@" "$argument" ;;
+    esac
+done
+
+# The launcher may run from /mnt/sdcard even when a /sdcard path is supplied.
+case $game_dir in
+    /sdcard/*)
+        if [ -d "/mnt$game_dir" ]; then
+            game_dir=/mnt$game_dir
+        fi
+        ;;
+esac
+
+data_root=$APP_DIR
+if [ -n "$game_dir" ]; then
+    while [ "${game_dir%/}" != "$game_dir" ] && [ "$game_dir" != "/" ]; do
+        game_dir=${game_dir%/}
+    done
+    if [ ! -d "$game_dir" ]; then
+        echo "run-quake2: game data directory not found: $game_dir" >&2
+        exit 66
+    fi
+    if [ "${game_dir##*/}" = "baseq2" ]; then
+        data_root=${game_dir%/*}
+        [ -n "$data_root" ] || data_root=/
+    elif [ -d "$game_dir/baseq2" ]; then
+        data_root=$game_dir
+    else
+        echo "run-quake2: $game_dir is not a baseq2 folder and has no baseq2/ inside" >&2
+        exit 66
+    fi
+fi
+
 LD_LIBRARY_PATH="$APP_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH
 
-# Config and savegames live in $HOME/.yq2; keep them next to the game if HOME
-# is unset or not writable.
-if [ -z "$HOME" ] || [ ! -w "$HOME" ]; then
-    HOME="$APP_DIR/home"
-    mkdir -p "$HOME"
-    export HOME
-fi
+# Yamagi stores user files in $HOME/<-cfgdir>/. Point HOME at the game data so
+# they land in <data_root>/yq2/ and /root/.yq2 is never created.
+HOME=$data_root
+export HOME
+unset XDG_DATA_HOME
 
 if [ -z "$SDL_GAMECONTROLLERCONFIG" ] && [ -f gamecontrollerdb.txt ]; then
     SDL_GAMECONTROLLERCONFIG=$(sed -e 's/\r$//' -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' gamecontrollerdb.txt)
@@ -50,7 +106,7 @@ HEIGHT=${Q2_GSG_HEIGHT:-480}
 FULLSCREEN=${Q2_GSG_FULLSCREEN:-1}
 [ -n "$Q2_GSG_RENDER_DRIVER" ] && SDL_RENDER_DRIVER=$Q2_GSG_RENDER_DRIVER && export SDL_RENDER_DRIVER
 
-exec ./quake2 -datadir "$APP_DIR" \
+exec ./quake2 -datadir "$data_root" -cfgdir yq2 \
     +set vid_renderer soft \
     +set r_mode -1 \
     +set r_customwidth "$WIDTH" \
