@@ -125,9 +125,19 @@ resolves via `addr2line`.
 
 The built-in Home button (`misc1`/`b25` on `agpio-keys`) saves the
 configuration and exits, but only while the top-level main menu is active.
-It does nothing in submenus or during gameplay. Only one gamepad is opened by
-the game (`in_initjoy`), so Home only works when that is the `agpio-keys`
-device; the log shows `Trying joystick N` / `Enabled as Game Controller`.
+It does nothing in submenus or during gameplay. The wireless gamepad's Home
+(`misc1`/`b29` on `LiteStar PC-GamePad`) does the same.
+
+## Wireless gamepad
+
+Yamagi opens a single controller, but the built-in buttons (`agpio-keys`) and
+the paired wireless gamepad (`LiteStar PC-GamePad`, mapping in
+`gamecontrollerdb.txt`) are separate devices, and the wireless one creates no
+hotplug event. On GameStation builds every game controller found at startup
+is opened and their events are merged, so both work at once with the same
+bindings. Pair the pad before starting the game; the log shows
+`Also enabled game controller N, 'LiteStar PC-GamePad'`. Its keypad digits
+and trackball are not handled.
 
 ## Default controller bindings
 

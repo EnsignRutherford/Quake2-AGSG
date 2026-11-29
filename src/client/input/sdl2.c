@@ -146,6 +146,11 @@ qboolean show_gamepad = false, show_haptic = false, show_gyro = false;
 
 static SDL_Haptic *joystick_haptic = NULL;
 static SDL_GameController *controller = NULL;
+#ifdef YQ2_GAMESTATION_GO
+#define GSG_MAX_EXTRA_CONTROLLERS 3
+static SDL_GameController *gsg_extra_controllers[GSG_MAX_EXTRA_CONTROLLERS];
+static int gsg_num_extra_controllers;
+#endif
 
 #define HAPTIC_EFFECT_LIST_SIZE 16
 
@@ -2807,6 +2812,38 @@ next_joy:
 	}
 	while (i != joy_num);
 
+#ifdef YQ2_GAMESTATION_GO
+	/* Yamagi uses a single controller, but the console's built-in buttons
+	   (agpio-keys) and the paired wireless gamepad (LiteStar PC-GamePad)
+	   are separate devices, and the wireless one creates no hotplug event.
+	   Open every other game controller too; the SDL controller event
+	   handlers don't care which device an event came from. */
+	if (controller)
+	{
+		const SDL_JoystickID main_id =
+			SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
+
+		for (i = 0; i < numjoysticks && gsg_num_extra_controllers < GSG_MAX_EXTRA_CONTROLLERS; i++)
+		{
+			SDL_GameController *extra;
+
+			if (!SDL_IsGameController(i) || SDL_JoystickGetDeviceInstanceID(i) == main_id)
+			{
+				continue;
+			}
+
+			extra = SDL_GameControllerOpen(i);
+
+			if (extra)
+			{
+				gsg_extra_controllers[gsg_num_extra_controllers++] = extra;
+				Com_Printf("Also enabled game controller %d, '%s'.\n", i + 1,
+					SDL_GameControllerName(extra));
+			}
+		}
+	}
+#endif
+
 	if (show_gyro && IsCalibrationZero()) Com_Printf("NOTE: Gyro calibration might be required!\n");
 
 	IN_GamepadLabels_Changed();
@@ -2990,6 +3027,14 @@ IN_Controller_Shutdown(qboolean notify_user)
 		SDL_GameControllerClose(controller);
 		controller = NULL;
 	}
+
+#ifdef YQ2_GAMESTATION_GO
+	while (gsg_num_extra_controllers > 0)
+	{
+		SDL_GameControllerClose(gsg_extra_controllers[--gsg_num_extra_controllers]);
+	}
+#endif
+
 	show_gamepad = show_gyro = show_haptic = gyro_active = gyro_enabled = false;
 	joystick_left_x = joystick_left_y = joystick_right_x = joystick_right_y = 0;
 	joy_active_layout = LAYOUT_NONE;
