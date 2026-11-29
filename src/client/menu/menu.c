@@ -2437,6 +2437,10 @@ ControlsResetDefaultsFunc(void *unused)
 	Cbuf_AddText("exec yq2.cfg\n");
 	Cbuf_Execute();
 
+#ifdef YQ2_GAMESTATION_GO
+	Key_GSGDefaultPadBindings(true);
+#endif
+
 	ControlsSetMenuItemValues();
 	s_options_oggshuffle_box.curvalue = 0;
 }

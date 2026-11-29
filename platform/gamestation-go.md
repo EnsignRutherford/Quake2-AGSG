@@ -45,6 +45,7 @@ baseq2/game.so         game module
 lib/libSDL2-2.0.so.0   SDK SDL 2.28.5 (KMSDRM)
 gamecontrollerdb.txt   controller mappings
 run-quake2.sh          launcher
+gsg-debug              empty marker: enables gsg-debug.log (delete to disable)
 ```
 
 ## Install
@@ -99,10 +100,9 @@ shows which output was taken.
 
 ## Debug log
 
-`run-quake2.sh --gsg-debug` (or `Q2_GSG_DEBUG=1`) writes a log to
-`gsg-debug.log` in the executable folder (`--gsg-debug-log PATH` or
-`Q2_GSG_DEBUG_LOG` to pick another file; a relative path is relative to the
-executable folder). It holds a launcher header (paths, DRM connector
+An empty file named `gsg-debug` next to `quake2` (the package ships one) makes
+`run-quake2.sh` write `gsg-debug.log` in the same folder; delete the file to
+turn logging off. No command-line option is needed. The log holds a launcher header (paths, DRM connector
 status/modes, checksums), the game's unbuffered stdout/stderr (including the
 `GameStation: ...` presenter stages and SDL verbose logging), the exit status
 and the `dmesg` tail. Library loads go to `gsg-debug.log.ld.<pid>`. On a
@@ -117,6 +117,15 @@ configuration and exits, but only while the top-level main menu is active.
 It does nothing in submenus or during gameplay. Only one gamepad is opened by
 the game (`in_initjoy`), so Home only works when that is the `agpio-keys`
 device; the log shows `Trying joystick N` / `Enabled as Game Controller`.
+
+## Default controller bindings
+
+The pad has no analog sticks, so on first start (while `gsg_padbinds` is 0)
+unbound buttons get defaults: D-pad up/down = forward/back, left/right = turn;
+A = attack, B = jump, X = use item, Y = inventory; L/R shoulder = strafe
+left/right; L/R trigger = previous/next weapon; Back = help computer.
+Existing bindings are kept and later changes in the menu stick; "Reset to
+defaults" in the controls menu restores these.
 
 ## Caveats
 

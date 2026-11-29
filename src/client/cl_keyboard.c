@@ -1089,6 +1089,64 @@ Key_WriteBindings(FILE *f)
 	}
 }
 
+#ifdef YQ2_GAMESTATION_GO
+/*
+ * The console has no analog sticks, so the D-pad has to move the player.
+ * Without these, every controller button is unbound by default.
+ */
+void
+Key_GSGDefaultPadBindings(qboolean force)
+{
+	static const struct
+	{
+		int key;
+		const char *cmd;
+	} defaults[] = {
+		{K_DPAD_UP, "+forward"},
+		{K_DPAD_DOWN, "+back"},
+		{K_DPAD_LEFT, "+left"},
+		{K_DPAD_RIGHT, "+right"},
+		{K_BTN_SOUTH, "+attack"},
+		{K_BTN_EAST, "+moveup"},
+		{K_BTN_WEST, "invuse"},
+		{K_BTN_NORTH, "inven"},
+		{K_SHOULDER_LEFT, "+moveleft"},
+		{K_SHOULDER_RIGHT, "+moveright"},
+		{K_TRIG_LEFT, "weapprev"},
+		{K_TRIG_RIGHT, "weapnext"},
+		{K_BTN_BACK, "cmd help"}
+	};
+	cvar_t *done = Cvar_Get("gsg_padbinds", "0", CVAR_ARCHIVE);
+	qboolean any = false;
+	int i;
+
+	for (i = K_JOY_FIRST_BTN; i < K_JOY_FIRST_BTN_ALT; i++)
+	{
+		if (keybindings[i] && keybindings[i][0])
+		{
+			any = true;
+			break;
+		}
+	}
+
+	/* Fill only unbound buttons, once, so later changes in the menu stick. */
+	if (!force && done->value >= 1 && any)
+	{
+		return;
+	}
+
+	for (i = 0; i < (int)ARRLEN(defaults); i++)
+	{
+		if (!keybindings[defaults[i].key] || !keybindings[defaults[i].key][0])
+		{
+			Key_SetBinding(defaults[i].key, (char *)defaults[i].cmd);
+		}
+	}
+
+	Cvar_SetValue("gsg_padbinds", 1);
+}
+#endif
+
 void
 Key_WriteConsoleHistory()
 {

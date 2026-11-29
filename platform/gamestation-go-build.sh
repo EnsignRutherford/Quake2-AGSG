@@ -163,6 +163,9 @@ cp platform/gamestation-go-gamecontrollerdb.txt "$OUTPUT_DIR/gamecontrollerdb.tx
 chmod 755 "$OUTPUT_DIR/run-quake2.sh"
 chmod 644 "$OUTPUT_DIR/gamecontrollerdb.txt"
 cp LICENSE "$OUTPUT_DIR/LICENSE"
+# Empty marker file: while it exists next to the executable, the launcher
+# writes gsg-debug.log. Delete it to switch the debug log off.
+: > "$OUTPUT_DIR/gsg-debug"
 
 # Stage every non-baseline DT_NEEDED dependency, recursively.
 queue=("${artifacts[@]/#/$OUTPUT_DIR/}")

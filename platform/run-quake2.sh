@@ -22,12 +22,11 @@ fi
 # through unchanged.
 game_dir=
 expect_dir=0
-expect_log=0
 debug=0
-if [ -n "${Q2_GSG_DEBUG:-}" ] && [ "$Q2_GSG_DEBUG" != 0 ]; then
+# Debug log is enabled by an empty file named gsg-debug next to the executable.
+if [ -e "$APP_DIR/gsg-debug" ]; then
     debug=1
 fi
-debug_log=${Q2_GSG_DEBUG_LOG:-}
 count=$#
 while [ "$count" -gt 0 ]; do
     argument=$1
@@ -38,18 +37,10 @@ while [ "$count" -gt 0 ]; do
         expect_dir=0
         continue
     fi
-    if [ "$expect_log" -eq 1 ]; then
-        debug_log=$argument
-        expect_log=0
-        continue
-    fi
     case $argument in
         -j) expect_dir=1 ;;
         -j=*) game_dir=${argument#-j=} ;;
         -j?*) game_dir=${argument#-j} ;;
-        --gsg-debug) debug=1 ;;
-        --gsg-debug-log) debug=1; expect_log=1 ;;
-        --gsg-debug-log=*) debug=1; debug_log=${argument#--gsg-debug-log=} ;;
         *) set -- "$@" "$argument" ;;
     esac
 done
@@ -122,12 +113,7 @@ FULLSCREEN=${Q2_GSG_FULLSCREEN:-1}
 [ -n "$Q2_GSG_RENDER_DRIVER" ] && SDL_RENDER_DRIVER=$Q2_GSG_RENDER_DRIVER && export SDL_RENDER_DRIVER
 
 if [ "$debug" -eq 1 ]; then
-    # Default: next to the executable. A relative path is relative to it too.
-    case $debug_log in
-        '') debug_log=$APP_DIR/gsg-debug.log ;;
-        /*) ;;
-        *) debug_log=$APP_DIR/$debug_log ;;
-    esac
+    debug_log=$APP_DIR/gsg-debug.log
     if ! (: > "$debug_log") 2>/dev/null; then
         echo "run-quake2: cannot write debug log $debug_log" >&2
         exit 73
@@ -137,9 +123,7 @@ if [ "$debug" -eq 1 ]; then
     # into a separate file ($debug_log.ld.<pid>).
     Q2_GSG_DEBUG=1
     SDL_LOGGING='*=verbose'
-    LD_DEBUG=libs
-    LD_DEBUG_OUTPUT=$debug_log.ld
-    export Q2_GSG_DEBUG SDL_LOGGING LD_DEBUG LD_DEBUG_OUTPUT
+    export Q2_GSG_DEBUG SDL_LOGGING
 
     {
         echo "GSGDBG launcher: date=$(date 2>/dev/null)"
@@ -159,7 +143,7 @@ if [ "$debug" -eq 1 ]; then
     } >> "$debug_log" 2>&1
     echo "run-quake2: debug log: $debug_log" >&2
 
-    ./quake2 -datadir "$data_root" -cfgdir yq2 \
+    LD_DEBUG=libs LD_DEBUG_OUTPUT=$debug_log.ld ./quake2 -datadir "$data_root" -cfgdir yq2 \
         +set vid_renderer soft \
         +set r_mode -1 \
         +set r_customwidth "$WIDTH" \

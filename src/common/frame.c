@@ -53,6 +53,9 @@ cvar_t *showtrace;
 #ifndef DEDICATED_ONLY
 float GLimp_GetRefreshRate(void);
 qboolean R_IsVSyncActive(void);
+#ifdef YQ2_GAMESTATION_GO
+void Key_GSGDefaultPadBindings(qboolean force);
+#endif
 #endif
 
 /* host_speeds times */
@@ -229,6 +232,10 @@ void Qcommon_ExecConfigs(qboolean gameStartUp)
 	}
 
 	Cbuf_Execute();
+
+#if defined(YQ2_GAMESTATION_GO) && !defined(DEDICATED_ONLY)
+	Key_GSGDefaultPadBindings(false);
+#endif
 }
 
 static qboolean checkForHelp(int argc, char **argv)
