@@ -1,0 +1,83 @@
+# Yamagi Quake II on the Atari GameStation Go (software renderer)
+
+Software-renderer-only build of Yamagi Quake II for the Atari GameStation Go
+(ARMv7-A hard-float NEON, Debian Stretch / glibc <= 2.26, SDL 2.28.5 KMSDRM).
+The device has no GLES3, so `gl1`, `gl3` and GLES renderers are **not built**
+and the package links no libGL/libGLES/libEGL.
+
+## Build
+
+From WSL Ubuntu, with the same SDK and GCC 6.3 toolchain wrappers used by the
+other AGSG ports:
+
+```sh
+platform/gamestation-go-build.sh
+```
+
+Defaults (override with `SDK`, `TOOLS`, `CROSS`, `OUTPUT_DIR`, `JOBS`):
+
+- `SDK=/mnt/d/Development/SDKs/gamestation-go-dice-stretch-armhf`
+- `TOOLS=/mnt/d/Development/AGSG/eduke32/obj/gamestation-go-tools`
+
+The script runs the plain Makefile with `YQ2_ARCH=arm`,
+`ARM_MARCH="-march=armv7-a -mfpu=neon -mfloat-abi=hard"`, `WITH_SDL3=no`
+(SDL2), `WITH_CURL=no`, `WITH_EXECINFO=no`, `WITH_RPATH=no`, `WITH_OPENAL=no`
+(SDL sound backend) and `WITH_XDG=no`, building only `client server game
+ref_soft`. `-DYQ2_ALLOW_ROOT` disables the "don't run as root" refusal, since
+the device runs launchers as root.
+
+It then strips and stages the package and validates every ELF: 32-bit ARM
+EABI5 hard-float, no GL/GLES/EGL `DT_NEEDED`, highest `GLIBC_` symbol version
+<= 2.26. Unstripped binaries remain in `release/`.
+
+Remember to `rm -rf build release` after editing the Makefile; the script only
+detects changes to the SDK, compiler and flags.
+
+## Package layout
+
+`package/gamestation-go/` (not tracked by git):
+
+```
+quake2                 client
+q2ded                  dedicated server
+ref_soft.so            software renderer
+baseq2/game.so         game module
+lib/libSDL2-2.0.so.0   SDK SDL 2.28.5 (KMSDRM)
+gamecontrollerdb.txt   controller mappings
+run-quake2.sh          launcher
+```
+
+## Install
+
+Copy the package directory to the device as `/sdcard/bin/quake2/`, and put
+your own game data in `baseq2/`:
+
+```
+/sdcard/bin/quake2/baseq2/pak0.pak    (and pak1.pak, pak2.pak, ...)
+```
+
+Game data is not included. Run `/sdcard/bin/quake2/run-quake2.sh`.
+
+## Launcher
+
+`run-quake2.sh` prepends `lib/` to `LD_LIBRARY_PATH`, loads
+`gamecontrollerdb.txt` into `SDL_GAMECONTROLLERCONFIG`, switches audio to HDMI
+when a display is connected, and starts the game with
+`+set vid_renderer soft +set r_mode -1 +set r_customwidth 640
++set r_customheight 480 +set vid_fullscreen 1`. Extra arguments are passed on.
+Config and saves go to `$HOME/.yq2` (`<package>/home` if `HOME` is unset or
+read-only).
+
+Environment overrides: `Q2_GSG_WIDTH`, `Q2_GSG_HEIGHT`, `Q2_GSG_FULLSCREEN`,
+`Q2_GSG_RENDER_DRIVER` (sets `SDL_RENDER_DRIVER`, e.g. `software`).
+
+## Caveats
+
+- Not tested on hardware. The 640x480 default is a guess: the panel is
+  1024x600 and HDMI goes up to 1080p, scaled by SDL.
+- Unlike the other ports there is no custom DRM presenter; the soft renderer
+  uses the stock SDL renderer on KMSDRM. If the picture is wrong, try
+  `Q2_GSG_RENDER_DRIVER=software`.
+- No device-specific input patches (volume buttons, Home, trackball, keypad);
+  only SDL gamecontroller/keyboard input with the shared controller DB.
+- No OpenAL and no libcurl (downloads disabled).

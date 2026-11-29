@@ -1,0 +1,2 @@
+platform/*.sh text eol=lf
+platform/*.txt text eol=lf

@@ -259,7 +259,10 @@ endif
 # like arm5 the `yield` opcode isn't compiled in and the game
 # (especially q2ded) will consume more CPU time than necessary.
 ifeq ($(YQ2_ARCH), arm)
-CFLAGS += -march=armv6k
+# Override ARM_MARCH for newer cores, e.g.
+# ARM_MARCH="-march=armv7-a -mfpu=neon -mfloat-abi=hard"
+ARM_MARCH ?= -march=armv6k
+override CFLAGS += $(ARM_MARCH)
 endif
 
 # ----------
