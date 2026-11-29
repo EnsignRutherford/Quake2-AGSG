@@ -368,7 +368,10 @@ ApplyChanges(void *unused)
 
 	if (s_fs_box.curvalue == 2)
 	{
+#ifndef YQ2_GAMESTATION_GO
+		/* Forced to auto on the console, it would reset the chosen mode. */
 		Cvar_SetValue("r_mode", -2.0f);
+#endif
 	}
 
 	/* vertical sync */

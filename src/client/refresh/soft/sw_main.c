@@ -2659,24 +2659,34 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 		if (mode == -2)
 		{
 			const char *env = getenv("Q2_GSG_NATIVE_MAX_HEIGHT");
-			int max_height = env ? atoi(env) : 480;
+			int max_height = env ? atoi(env) : -1;
 			int divisor = 1;
 
-			/* Software rendering at 1080p (or even 960x540) is too
-			   slow on HDMI and starves the sound mixer: render an
-			   integer fraction of a large output (640x360 for
-			   1920x1080) and let the presenter scale it up. The
-			   1024x600 panel stays native.
-			   Q2_GSG_NATIVE_MAX_HEIGHT=0 disables this. */
-			while (drm_height > 600 && max_height > 0 &&
-					drm_height / divisor > max_height)
-			{
-				divisor++;
-			}
-
 			drm_native = true;
-			*pwidth = (drm_width / divisor) & ~7;
-			*pheight = drm_height / divisor;
+			*pwidth = drm_width;
+			*pheight = drm_height;
+
+			/* Software rendering at 1080p is too slow on HDMI and
+			   starves the sound mixer, so "auto" renders 960x720 on a
+			   large output and the presenter scales it up. The 1024x600
+			   panel stays native. Q2_GSG_NATIVE_MAX_HEIGHT=0 gives the
+			   true native size, a value N an integer fraction of the
+			   output that is at most N lines high. */
+			if (drm_height > 600 && max_height < 0)
+			{
+				*pwidth = 960;
+				*pheight = 720;
+			}
+			else if (drm_height > 600 && max_height > 0)
+			{
+				while (drm_height / divisor > max_height)
+				{
+					divisor++;
+				}
+
+				*pwidth = (drm_width / divisor) & ~7;
+				*pheight = drm_height / divisor;
+			}
 		}
 
 		/* The window just has to cover the SDL display, the presenter

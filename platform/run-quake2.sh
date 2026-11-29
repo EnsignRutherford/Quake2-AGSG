@@ -121,10 +121,15 @@ for cfg in "$data_root"/yq2/*/config.cfg; do
     [ -f "$cfg" ] && saved_config=1
 done
 if [ "$saved_config" -eq 0 ] || [ -n "$Q2_GSG_WIDTH$Q2_GSG_HEIGHT$Q2_GSG_FULLSCREEN" ]; then
-    WIDTH=${Q2_GSG_WIDTH:-640}
-    HEIGHT=${Q2_GSG_HEIGHT:-360}
     FULLSCREEN=${Q2_GSG_FULLSCREEN:-2}
-    video_args="$video_args +set r_mode -1 +set r_customwidth $WIDTH +set r_customheight $HEIGHT +set vid_fullscreen $FULLSCREEN"
+    if [ -n "$Q2_GSG_WIDTH$Q2_GSG_HEIGHT" ]; then
+        WIDTH=${Q2_GSG_WIDTH:-960}
+        HEIGHT=${Q2_GSG_HEIGHT:-720}
+        mode_args="+set r_mode -1 +set r_customwidth $WIDTH +set r_customheight $HEIGHT"
+    else
+        mode_args="+set r_mode 7"
+    fi
+    video_args="$video_args $mode_args +set vid_fullscreen $FULLSCREEN"
 fi
 [ -n "$Q2_GSG_RENDER_DRIVER" ] && SDL_RENDER_DRIVER=$Q2_GSG_RENDER_DRIVER && export SDL_RENDER_DRIVER
 

@@ -77,8 +77,9 @@ Config, savegames, screenshots and console history are kept in
 It also prepends `lib/` to `LD_LIBRARY_PATH`, loads `gamecontrollerdb.txt`
 into `SDL_GAMECONTROLLERCONFIG`, switches audio to HDMI when a display is
 connected, and starts the game with `+set vid_renderer soft`. On the first run
-(no saved `yq2/*/config.cfg`) it also passes `+set r_mode -1 +set
-r_customwidth 640 +set r_customheight 360 +set vid_fullscreen 2`; after that
+(no saved `yq2/*/config.cfg`) it also passes `+set r_mode 7 +set
+vid_fullscreen 2` (960x720, fullscreen window; with `Q2_GSG_WIDTH`/`HEIGHT` a
+custom size is used instead); after that
 the saved config (video menu choices such as "Native fullscreen") is kept,
 because `+set` arguments would override it on every start. Delete
 `<data>/yq2/baseq2/config.cfg` to get the defaults again. Other arguments are
@@ -104,16 +105,16 @@ original CRTC is restored on exit. If anything fails it falls back to the SDL
 renderer. The log line `GameStation: direct DRM presenter on connector ...`
 shows which output was taken.
 
-"Fullscreen window" and `r_mode -2` ("auto") use the size of that output
-(e.g. 1920x1080 on HDMI, 1024x600 on the panel) as the basis for the render
-resolution, not SDL's desktop size (SDL only sees the panel). The other video
-modes (and "native fullscreen") render at the chosen resolution, which is
-scaled to fit. Software rendering at 1080p is too slow and makes the sound
-stutter, so an output taller than 600 lines is rendered at an integer fraction
-no taller than 480 lines (1920x1080 becomes 640x360) and scaled up by the
-presenter; the 1024x600 panel stays native. Set
-`Q2_GSG_NATIVE_MAX_HEIGHT` to change the limit (`0` = true native size). The
-log shows `GameStation: native output WxH.`.
+"Auto" (`r_mode -2`) uses the size of the output (e.g. 1920x1080 on HDMI,
+1024x600 on the panel) as the render resolution, not SDL's desktop size (SDL
+only sees the panel). All other video modes render at the chosen resolution,
+which is scaled to fit. Choosing "fullscreen window" in the video menu keeps
+the selected mode (stock Yamagi resets it to auto). Software rendering at
+1080p is too slow and makes the sound stutter, so on an output taller than 600
+lines "auto" renders 960x720 and the presenter scales it up; the 1024x600
+panel stays native. Set `Q2_GSG_NATIVE_MAX_HEIGHT=0` for the true native size
+or to N for an integer fraction of the output at most N lines high (e.g. 480
+gives 640x360 on 1080p). The log shows `GameStation: native output WxH.`.
 
 ## Mission packs
 
@@ -175,8 +176,9 @@ defaults" in the controls menu restores these.
 
 ## Caveats
 
-- Not tested on hardware. The 640x480 default is a guess: the panel is
-  1024x600 and HDMI goes up to 1080p, scaled by the presenter.
+- Not tested on hardware. The 960x720 default is a guess: the panel is
+  1024x600 and HDMI goes up to 1080p, scaled by the presenter. 640x480 is
+  known to run smoothly on HDMI; pick it in the video menu if 960x720 lags.
 - The direct presenter does not show 32-bit cinematics in full colour (they
   are shown through the 8-bit palette path) and gives no hardware overlay
   scaling.
