@@ -111,10 +111,21 @@ for status in /sys/class/drm/card*-HDMI-* /sys/class/drm/card*-DP-* \
     fi
 done
 
-# Software renderer, custom render size (SDL scales it to the screen).
-WIDTH=${Q2_GSG_WIDTH:-640}
-HEIGHT=${Q2_GSG_HEIGHT:-480}
-FULLSCREEN=${Q2_GSG_FULLSCREEN:-1}
+# Software renderer. The video defaults (16:9 render size, fullscreen) are
+# only passed on the first run, or when Q2_GSG_WIDTH/HEIGHT/FULLSCREEN are set;
+# otherwise the saved config (video menu, "Native fullscreen") is kept, because
+# +set arguments override it on every start.
+video_args="+set vid_renderer soft"
+saved_config=0
+for cfg in "$data_root"/yq2/*/config.cfg; do
+    [ -f "$cfg" ] && saved_config=1
+done
+if [ "$saved_config" -eq 0 ] || [ -n "$Q2_GSG_WIDTH$Q2_GSG_HEIGHT$Q2_GSG_FULLSCREEN" ]; then
+    WIDTH=${Q2_GSG_WIDTH:-640}
+    HEIGHT=${Q2_GSG_HEIGHT:-360}
+    FULLSCREEN=${Q2_GSG_FULLSCREEN:-2}
+    video_args="$video_args +set r_mode -1 +set r_customwidth $WIDTH +set r_customheight $HEIGHT +set vid_fullscreen $FULLSCREEN"
+fi
 [ -n "$Q2_GSG_RENDER_DRIVER" ] && SDL_RENDER_DRIVER=$Q2_GSG_RENDER_DRIVER && export SDL_RENDER_DRIVER
 
 if [ "$debug" -eq 1 ]; then
@@ -136,7 +147,7 @@ if [ "$debug" -eq 1 ]; then
         echo "GSGDBG launcher: game_dir=$game_dir data_root=$data_root"
         echo "GSGDBG launcher: HOME=$HOME LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
         echo "GSGDBG launcher: AUDIODEV=${AUDIODEV:-} Q2_GSG_NO_DIRECT_DRM=${Q2_GSG_NO_DIRECT_DRM:-} Q2_GSG_STRETCH=${Q2_GSG_STRETCH:-}"
-        echo "GSGDBG launcher: video=${WIDTH}x${HEIGHT} fullscreen=$FULLSCREEN"
+        echo "GSGDBG launcher: video_args=$video_args saved_config=$saved_config"
         echo "GSGDBG launcher: argc=$# args=$*"
         for status in /sys/class/drm/card*-*; do
             [ -f "$status/status" ] || continue
@@ -149,11 +160,7 @@ if [ "$debug" -eq 1 ]; then
     echo "run-quake2: debug log: $debug_log" >&2
 
     LD_DEBUG=libs LD_DEBUG_OUTPUT=$debug_log.ld ./quake2 -datadir "$data_root" -cfgdir yq2 \
-        +set vid_renderer soft \
-        +set r_mode -1 \
-        +set r_customwidth "$WIDTH" \
-        +set r_customheight "$HEIGHT" \
-        +set vid_fullscreen "$FULLSCREEN" \
+        $video_args \
         "$@" >> "$debug_log" 2>&1
     status=$?
     echo "GSGDBG launcher: quake2 exited with status=$status" >> "$debug_log"
@@ -164,9 +171,5 @@ if [ "$debug" -eq 1 ]; then
 fi
 
 exec ./quake2 -datadir "$data_root" -cfgdir yq2 \
-    +set vid_renderer soft \
-    +set r_mode -1 \
-    +set r_customwidth "$WIDTH" \
-    +set r_customheight "$HEIGHT" \
-    +set vid_fullscreen "$FULLSCREEN" \
+    $video_args \
     "$@"

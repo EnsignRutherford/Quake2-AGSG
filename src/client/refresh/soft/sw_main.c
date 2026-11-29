@@ -2652,12 +2652,15 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 #ifdef GSG_DIRECT_DRM
 	/* SDL only knows the internal panel, but the direct presenter
 	   drives the connected (HDMI) display: native is that display. */
-	if (fullscreen && (mode == -2 || fullscreen == 2) &&
-			GSGDRM_GetOutputSize(&drm_width, &drm_height))
+	if (fullscreen && GSGDRM_GetOutputSize(&drm_width, &drm_height))
 	{
-		drm_native = true;
-		*pwidth = drm_width;
-		*pheight = drm_height;
+		if (mode == -2 || fullscreen == 2)
+		{
+			drm_native = true;
+			*pwidth = drm_width;
+			*pheight = drm_height;
+		}
+
 		/* The window just has to cover the SDL display, the presenter
 		   scales to the real output. Exclusive mode switches fail. */
 		fullscreen = 2;

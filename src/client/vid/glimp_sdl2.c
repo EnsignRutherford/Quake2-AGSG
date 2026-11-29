@@ -518,6 +518,33 @@ GLimp_InitGraphics(int fullscreen, int *pwidth, int *pheight)
 		fs_flag = SDL_WINDOW_FULLSCREEN_DESKTOP;
 	}
 
+#ifdef YQ2_GAMESTATION_GO
+	/* The vendor KMSDRM driver fails fullscreen window creation (cursor
+	   and mode switch errors) and a KMSDRM window always covers the whole
+	   display anyway. The software renderer's direct DRM presenter does
+	   the actual fullscreen output, so ask SDL for a plain window no
+	   bigger than its display and keep vid_fullscreen as the user set it. */
+	if (fs_flag && strcmp(SDL_GetCurrentVideoDriver(), "KMSDRM") == 0)
+	{
+		SDL_DisplayMode desktop;
+
+		fs_flag = 0;
+
+		if (SDL_GetDesktopDisplayMode((int)vid_displayindex->value, &desktop) == 0)
+		{
+			if (width > desktop.w)
+			{
+				width = desktop.w;
+			}
+
+			if (height > desktop.h)
+			{
+				height = desktop.h;
+			}
+		}
+	}
+#endif
+
 	/* Only do this if we already have a working window and a fully
 	initialized rendering backend GLimp_InitGraphics() is also
 	called when recovering if creating GL context fails or the

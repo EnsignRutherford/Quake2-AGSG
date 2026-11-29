@@ -75,11 +75,16 @@ Config, savegames, screenshots and console history are kept in
 
 It also prepends `lib/` to `LD_LIBRARY_PATH`, loads `gamecontrollerdb.txt`
 into `SDL_GAMECONTROLLERCONFIG`, switches audio to HDMI when a display is
-connected, and starts the game with `+set vid_renderer soft +set r_mode -1
-+set r_customwidth 640 +set r_customheight 480 +set vid_fullscreen 1`. Other
-arguments are passed on.
+connected, and starts the game with `+set vid_renderer soft`. On the first run
+(no saved `yq2/*/config.cfg`) it also passes `+set r_mode -1 +set
+r_customwidth 640 +set r_customheight 360 +set vid_fullscreen 2`; after that
+the saved config (video menu choices such as "Native fullscreen") is kept,
+because `+set` arguments would override it on every start. Delete
+`<data>/yq2/baseq2/config.cfg` to get the defaults again. Other arguments are
+passed on.
 
-Environment overrides: `Q2_GSG_WIDTH`, `Q2_GSG_HEIGHT`, `Q2_GSG_FULLSCREEN`,
+Environment overrides (these force the video settings on every start):
+`Q2_GSG_WIDTH`, `Q2_GSG_HEIGHT`, `Q2_GSG_FULLSCREEN`,
 `Q2_GSG_RENDER_DRIVER` (sets `SDL_RENDER_DRIVER`, only used by the SDL
 fallback), `Q2_GSG_NO_DIRECT_DRM=1` (disable the direct DRM presenter) and
 `Q2_GSG_STRETCH=1` (fill the display instead of keeping the aspect ratio).
