@@ -1060,6 +1060,22 @@ IN_Update(void)
 			{
 				unsigned char btn = event.cbutton.button;
 
+#ifdef YQ2_GAMESTATION_GO
+				/* The console's Home button saves the configuration and exits,
+				   but only from the top-level main menu. */
+				if (btn == SDL_CONTROLLER_BUTTON_MISC1)
+				{
+					if (event.type == SDL_CONTROLLERBUTTONDOWN &&
+						cls.key_dest == key_menu && M_IsMainMenuActive())
+					{
+						Com_Printf("Home pressed in the main menu, exiting.\n");
+						Com_Quit();
+					}
+
+					break;
+				}
+#endif
+
 				Key_Event( (btn == SDL_CONTROLLER_BUTTON_START)? K_ESCAPE : K_JOY_FIRST_BTN + btn,
 					(event.type == SDL_CONTROLLERBUTTONDOWN), true );
 				break;

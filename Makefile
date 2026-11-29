@@ -895,6 +895,7 @@ $(BINDIR)/ref_soft.so : LDFLAGS += -shared
 
 ifeq ($(WITH_GSG_DRM),yes)
 $(BINDIR)/ref_soft.so : CFLAGS += -DYQ2_GAMESTATION_GO
+$(BINDIR)/quake2 : CFLAGS += -DYQ2_GAMESTATION_GO
 endif
 
 endif # OS specific ref_soft stuff

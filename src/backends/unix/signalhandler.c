@@ -26,9 +26,75 @@
  * =======================================================================
  */
 
+#if defined(__linux__) && defined(__arm__)
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#define YQ2_CRASH_REGISTERS
+#endif
+
 #include <signal.h>
+#include <string.h>
+#ifdef YQ2_CRASH_REGISTERS
+#include <ucontext.h>
+#endif
 
 #include "../../common/header/common.h"
+
+#ifdef YQ2_CRASH_REGISTERS
+/* Prints the fault address, the ARM registers and the memory map so the
+   crash location can be resolved offline (addr2line on pc - map base). */
+static void
+printRegisters(siginfo_t *info, void *context)
+{
+	ucontext_t *uc = (ucontext_t *)context;
+	FILE *maps;
+	char line[256];
+
+	if (info != NULL)
+	{
+		printf("Fault addr:   %p (si_code %i)\n", info->si_addr, info->si_code);
+	}
+
+	if (uc != NULL)
+	{
+		printf("pc=%08lx lr=%08lx sp=%08lx fp=%08lx\n",
+				(unsigned long)uc->uc_mcontext.arm_pc,
+				(unsigned long)uc->uc_mcontext.arm_lr,
+				(unsigned long)uc->uc_mcontext.arm_sp,
+				(unsigned long)uc->uc_mcontext.arm_fp);
+		printf("r0=%08lx r1=%08lx r2=%08lx r3=%08lx r4=%08lx r5=%08lx\n",
+				(unsigned long)uc->uc_mcontext.arm_r0,
+				(unsigned long)uc->uc_mcontext.arm_r1,
+				(unsigned long)uc->uc_mcontext.arm_r2,
+				(unsigned long)uc->uc_mcontext.arm_r3,
+				(unsigned long)uc->uc_mcontext.arm_r4,
+				(unsigned long)uc->uc_mcontext.arm_r5);
+		printf("r6=%08lx r7=%08lx r8=%08lx r9=%08lx r10=%08lx ip=%08lx\n\n",
+				(unsigned long)uc->uc_mcontext.arm_r6,
+				(unsigned long)uc->uc_mcontext.arm_r7,
+				(unsigned long)uc->uc_mcontext.arm_r8,
+				(unsigned long)uc->uc_mcontext.arm_r9,
+				(unsigned long)uc->uc_mcontext.arm_r10,
+				(unsigned long)uc->uc_mcontext.arm_ip);
+	}
+
+	maps = fopen("/proc/self/maps", "r");
+
+	if (maps != NULL)
+	{
+		printf("Memory map:\n");
+
+		while (fgets(line, sizeof(line), maps) != NULL)
+		{
+			printf("  %s", line);
+		}
+
+		printf("\n");
+		fclose(maps);
+	}
+}
+#endif
 
 #if defined(HAVE_EXECINFO)
 #include <execinfo.h>
@@ -77,8 +143,13 @@ printBacktrace(int sig)
 
 #endif
 
+#ifdef YQ2_CRASH_REGISTERS
+static void
+signalhandler(int sig, siginfo_t *info, void *context)
+#else
 static void
 signalhandler(int sig)
+#endif
 {
 	printf("\n=======================================================\n");
 	printf("\nYamagi Quake II crashed! This should not happen...\n");
@@ -100,6 +171,10 @@ signalhandler(int sig)
 	printf("\n=======================================================\n\n");
 
 	printBacktrace(sig);
+
+#ifdef YQ2_CRASH_REGISTERS
+	printRegisters(info, context);
+#endif
 
 	/* make sure this is written */
 	fflush(stdout);
@@ -127,11 +202,26 @@ void
 registerHandler(void)
 {
 	/* Crash */
+#ifdef YQ2_CRASH_REGISTERS
+	struct sigaction action;
+	const int crashsignals[] = {SIGSEGV, SIGILL, SIGFPE, SIGABRT, SIGBUS};
+
+	memset(&action, 0, sizeof(action));
+	sigemptyset(&action.sa_mask);
+	action.sa_sigaction = signalhandler;
+	action.sa_flags = SA_SIGINFO;
+
+	for (size_t i = 0; i < sizeof(crashsignals) / sizeof(crashsignals[0]); i++)
+	{
+		sigaction(crashsignals[i], &action, NULL);
+	}
+#else
 	signal(SIGSEGV, signalhandler);
 	signal(SIGILL, signalhandler);
 	signal(SIGFPE, signalhandler);
 	signal(SIGABRT, signalhandler);
 	signal(SIGBUS, signalhandler);
+#endif
 
 	/* User abort */
 	signal(SIGINT, terminate);

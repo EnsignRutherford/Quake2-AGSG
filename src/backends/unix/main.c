@@ -42,6 +42,13 @@ void setCustomCfgDir(const char* dir);
 int
 main(int argc, char **argv)
 {
+	// A diagnostic log must not lose buffered output on a crash.
+	if (getenv("Q2_GSG_DEBUG") != NULL)
+	{
+		setvbuf(stdout, NULL, _IONBF, 0);
+		setvbuf(stderr, NULL, _IONBF, 0);
+	}
+
 	// register signal handler
 	registerHandler();
 

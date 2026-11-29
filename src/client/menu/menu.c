@@ -705,6 +705,13 @@ M_Menu_Main_f(void)
 	M_PushMenu(&s_main);
 }
 
+/* True while the top-level main menu is the active menu. */
+qboolean
+M_IsMainMenuActive(void)
+{
+	return M_GetActiveMenu() == &s_main;
+}
+
 /*
  * MULTIPLAYER MENU
  */

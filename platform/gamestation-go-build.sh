@@ -96,7 +96,7 @@ make -j"$JOBS" \
     CC="${CROSS}gcc" \
     WITH_SDL3=no \
     WITH_CURL=no \
-    WITH_EXECINFO=no \
+    WITH_EXECINFO=yes \
     WITH_RPATH=no \
     WITH_OPENAL=no \
     WITH_XDG=no \

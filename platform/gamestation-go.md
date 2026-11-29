@@ -97,6 +97,27 @@ original CRTC is restored on exit. If anything fails it falls back to the SDL
 renderer. The log line `GameStation: direct DRM presenter on connector ...`
 shows which output was taken.
 
+## Debug log
+
+`run-quake2.sh --gsg-debug` (or `Q2_GSG_DEBUG=1`) writes a log to
+`gsg-debug.log` in the executable folder (`--gsg-debug-log PATH` or
+`Q2_GSG_DEBUG_LOG` to pick another file; a relative path is relative to the
+executable folder). It holds a launcher header (paths, DRM connector
+status/modes, checksums), the game's unbuffered stdout/stderr (including the
+`GameStation: ...` presenter stages and SDL verbose logging), the exit status
+and the `dmesg` tail. Library loads go to `gsg-debug.log.ld.<pid>`. On a
+crash the game prints the signal, fault address, ARM registers, a backtrace
+and `/proc/self/maps`; with the unstripped binaries from `release/` this
+resolves via `addr2line`.
+
+## Home button
+
+The built-in Home button (`misc1`/`b25` on `agpio-keys`) saves the
+configuration and exits, but only while the top-level main menu is active.
+It does nothing in submenus or during gameplay. Only one gamepad is opened by
+the game (`in_initjoy`), so Home only works when that is the `agpio-keys`
+device; the log shows `Trying joystick N` / `Enabled as Game Controller`.
+
 ## Caveats
 
 - Not tested on hardware. The 640x480 default is a guess: the panel is
@@ -104,6 +125,6 @@ shows which output was taken.
 - The direct presenter does not show 32-bit cinematics in full colour (they
   are shown through the 8-bit palette path) and gives no hardware overlay
   scaling.
-- No device-specific input patches (volume buttons, Home, trackball, keypad);
+- No other device-specific input patches (volume buttons, trackball, keypad);
   only SDL gamecontroller/keyboard input with the shared controller DB.
 - No OpenAL and no libcurl (downloads disabled).

@@ -18,9 +18,16 @@ if [ ! -x ./quake2 ] || [ ! -d ./lib ]; then
     exit 1
 fi
 
-# Extract -j and pass everything else through unchanged.
+# Extract -j and the launcher's own debug options; pass everything else
+# through unchanged.
 game_dir=
 expect_dir=0
+expect_log=0
+debug=0
+if [ -n "${Q2_GSG_DEBUG:-}" ] && [ "$Q2_GSG_DEBUG" != 0 ]; then
+    debug=1
+fi
+debug_log=${Q2_GSG_DEBUG_LOG:-}
 count=$#
 while [ "$count" -gt 0 ]; do
     argument=$1
@@ -31,10 +38,18 @@ while [ "$count" -gt 0 ]; do
         expect_dir=0
         continue
     fi
+    if [ "$expect_log" -eq 1 ]; then
+        debug_log=$argument
+        expect_log=0
+        continue
+    fi
     case $argument in
         -j) expect_dir=1 ;;
         -j=*) game_dir=${argument#-j=} ;;
         -j?*) game_dir=${argument#-j} ;;
+        --gsg-debug) debug=1 ;;
+        --gsg-debug-log) debug=1; expect_log=1 ;;
+        --gsg-debug-log=*) debug=1; debug_log=${argument#--gsg-debug-log=} ;;
         *) set -- "$@" "$argument" ;;
     esac
 done
@@ -105,6 +120,59 @@ WIDTH=${Q2_GSG_WIDTH:-640}
 HEIGHT=${Q2_GSG_HEIGHT:-480}
 FULLSCREEN=${Q2_GSG_FULLSCREEN:-1}
 [ -n "$Q2_GSG_RENDER_DRIVER" ] && SDL_RENDER_DRIVER=$Q2_GSG_RENDER_DRIVER && export SDL_RENDER_DRIVER
+
+if [ "$debug" -eq 1 ]; then
+    # Default: next to the executable. A relative path is relative to it too.
+    case $debug_log in
+        '') debug_log=$APP_DIR/gsg-debug.log ;;
+        /*) ;;
+        *) debug_log=$APP_DIR/$debug_log ;;
+    esac
+    if ! (: > "$debug_log") 2>/dev/null; then
+        echo "run-quake2: cannot write debug log $debug_log" >&2
+        exit 73
+    fi
+
+    # Unbuffered stdout/stderr in the game, more SDL logging, library loads
+    # into a separate file ($debug_log.ld.<pid>).
+    Q2_GSG_DEBUG=1
+    SDL_LOGGING='*=verbose'
+    LD_DEBUG=libs
+    LD_DEBUG_OUTPUT=$debug_log.ld
+    export Q2_GSG_DEBUG SDL_LOGGING LD_DEBUG LD_DEBUG_OUTPUT
+
+    {
+        echo "GSGDBG launcher: date=$(date 2>/dev/null)"
+        echo "GSGDBG launcher: package=$APP_DIR"
+        echo "GSGDBG launcher: game_dir=$game_dir data_root=$data_root"
+        echo "GSGDBG launcher: HOME=$HOME LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
+        echo "GSGDBG launcher: AUDIODEV=${AUDIODEV:-} Q2_GSG_NO_DIRECT_DRM=${Q2_GSG_NO_DIRECT_DRM:-} Q2_GSG_STRETCH=${Q2_GSG_STRETCH:-}"
+        echo "GSGDBG launcher: video=${WIDTH}x${HEIGHT} fullscreen=$FULLSCREEN"
+        echo "GSGDBG launcher: argc=$# args=$*"
+        for status in /sys/class/drm/card*-*; do
+            [ -f "$status/status" ] || continue
+            echo "GSGDBG drm: $status $(cat "$status/status" 2>/dev/null) modes=$(tr '\n' ' ' < "$status/modes" 2>/dev/null)"
+        done
+        ls -l /dev/dri 2>&1 | sed 's/^/GSGDBG dri: /'
+        cksum ./quake2 ./ref_soft.so baseq2/game.so 2>&1 | sed 's/^/GSGDBG cksum: /'
+        echo "GSGDBG launcher: starting quake2"
+    } >> "$debug_log" 2>&1
+    echo "run-quake2: debug log: $debug_log" >&2
+
+    ./quake2 -datadir "$data_root" -cfgdir yq2 \
+        +set vid_renderer soft \
+        +set r_mode -1 \
+        +set r_customwidth "$WIDTH" \
+        +set r_customheight "$HEIGHT" \
+        +set vid_fullscreen "$FULLSCREEN" \
+        "$@" >> "$debug_log" 2>&1
+    status=$?
+    echo "GSGDBG launcher: quake2 exited with status=$status" >> "$debug_log"
+    # Kernel messages (DRM/Mali faults) from around the crash, if readable.
+    { echo "GSGDBG dmesg tail:"; dmesg 2>/dev/null | tail -n 40; } >> "$debug_log" 2>&1
+    sync
+    exit "$status"
+fi
 
 exec ./quake2 -datadir "$data_root" -cfgdir yq2 \
     +set vid_renderer soft \

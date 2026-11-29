@@ -507,6 +507,10 @@ GSGDRM_Init(SDL_Window *window)
 		goto fail;
 	}
 
+	Com_Printf("GameStation: DRM fd %d, connector %u, crtc %u, mode %ux%u@%u.\n",
+			drm.fd, drm.connector_id, drm.crtc_id, drm.mode.hdisplay,
+			drm.mode.vdisplay, drm.mode.vrefresh);
+
 	memset(&drm.saved_crtc, 0, sizeof(drm.saved_crtc));
 	drm.saved_crtc.crtc_id = drm.crtc_id;
 
@@ -515,11 +519,15 @@ GSGDRM_Init(SDL_Window *window)
 		memset(&drm.saved_crtc, 0, sizeof(drm.saved_crtc));
 	}
 
+	Com_Printf("GameStation: DRM creating dumb buffers.\n");
+
 	if (!GSGDRM_CreateBuffers())
 	{
 		Com_Printf("GameStation: DRM buffer setup failed: %s\n", strerror(errno));
 		goto fail_buffers;
 	}
+
+	Com_Printf("GameStation: DRM setting CRTC.\n");
 
 	memset(&set, 0, sizeof(set));
 	set.crtc_id = drm.crtc_id;
@@ -650,6 +658,9 @@ GSGDRM_Present(const uint16_t *frame, int width, int height)
 		{
 			return;
 		}
+
+		Com_Printf("GameStation: DRM scaling %dx%d -> %dx%d at %d,%d.\n",
+				width, height, drm.dst_w, drm.dst_h, drm.dst_x, drm.dst_y);
 	}
 
 	/* Never write to a buffer that is still being scanned out. */
@@ -688,6 +699,14 @@ GSGDRM_Present(const uint16_t *frame, int width, int height)
 
 	if (ioctl(drm.fd, GSG_IOCTL_PAGE_FLIP, &flip) == 0)
 	{
+		static qboolean first_flip = true;
+
+		if (first_flip)
+		{
+			first_flip = false;
+			Com_Printf("GameStation: DRM first page flip ok.\n");
+		}
+
 		drm.flip_pending = true;
 		drm.back ^= 1;
 	}
