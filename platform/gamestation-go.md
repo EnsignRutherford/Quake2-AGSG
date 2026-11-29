@@ -98,6 +98,12 @@ original CRTC is restored on exit. If anything fails it falls back to the SDL
 renderer. The log line `GameStation: direct DRM presenter on connector ...`
 shows which output was taken.
 
+"Native fullscreen" (video menu, `r_mode -2`) uses the size of that output
+(e.g. 1920x1080 on HDMI, 1024x600 on the panel) as the render resolution, not
+SDL's desktop size (SDL only sees the panel). The log shows
+`GameStation: native output WxH.`. 1080p is heavy for a software renderer; a
+lower mode (e.g. 640x480 or 1024x576) is scaled to fit and runs faster.
+
 ## Debug log
 
 An empty file named `gsg-debug` next to `quake2` (the package ships one) makes

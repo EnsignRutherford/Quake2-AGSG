@@ -13,6 +13,7 @@
 #if defined(YQ2_GAMESTATION_GO) && !defined(USE_SDL3)
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
@@ -433,13 +434,116 @@ GSGDRM_CreateBuffers(void)
 	return true;
 }
 
+/*
+ * Finds the output to use through drm.fd (sets connector, crtc and mode).
+ */
+static qboolean
+GSGDRM_QueryOutput(void)
+{
+	struct gsg_card_res res;
+	uint32_t *crtcs, *connectors;
+	qboolean found;
+
+	memset(&res, 0, sizeof(res));
+
+	if (ioctl(drm.fd, GSG_IOCTL_GETRESOURCES, &res) < 0 ||
+			!res.count_connectors || !res.count_crtcs)
+	{
+		Com_Printf("GameStation: DRM GETRESOURCES failed: %s\n", strerror(errno));
+		return false;
+	}
+
+	crtcs = calloc(res.count_crtcs, sizeof(*crtcs));
+	connectors = calloc(res.count_connectors, sizeof(*connectors));
+
+	if (!crtcs || !connectors)
+	{
+		free(crtcs);
+		free(connectors);
+		return false;
+	}
+
+	res.crtc_id_ptr = (uintptr_t)crtcs;
+	res.connector_id_ptr = (uintptr_t)connectors;
+	/* Counts without a matching array make the kernel write to NULL. */
+	res.count_fbs = 0;
+	res.count_encoders = 0;
+
+	if (ioctl(drm.fd, GSG_IOCTL_GETRESOURCES, &res) < 0)
+	{
+		Com_Printf("GameStation: DRM GETRESOURCES fetch failed: %s\n", strerror(errno));
+		free(crtcs);
+		free(connectors);
+		return false;
+	}
+
+	found = GSGDRM_FindOutput(&res, crtcs, connectors);
+	free(crtcs);
+	free(connectors);
+
+	return found;
+}
+
+/*
+ * Reports the mode of the display the presenter will use, before the SDL
+ * window exists. SDL only knows the internal panel, so "native" resolution
+ * has to come from here. Uses a separate read-only query on the DRM node.
+ */
+int
+GSGDRM_GetOutputSize(int *width, int *height)
+{
+	static const char *const nodes[] = {
+		"/dev/dri/card0", "/dev/dri/card1", "/dev/dri/card2"
+	};
+	size_t i;
+
+	if (getenv("Q2_GSG_NO_DIRECT_DRM"))
+	{
+		return 0;
+	}
+
+	if (drm.active)
+	{
+		*width = drm.mode.hdisplay;
+		*height = drm.mode.vdisplay;
+		return 1;
+	}
+
+	for (i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++)
+	{
+		int fd = open(nodes[i], O_RDWR | O_CLOEXEC);
+		qboolean found;
+
+		if (fd < 0)
+		{
+			continue;
+		}
+
+		drm.fd = fd;
+		found = GSGDRM_QueryOutput();
+		close(fd);
+
+		if (found)
+		{
+			*width = drm.mode.hdisplay;
+			*height = drm.mode.vdisplay;
+			memset(&drm, 0, sizeof(drm));
+			drm.fd = -1;
+			Com_Printf("GameStation: native output %dx%d.\n", *width, *height);
+			return 1;
+		}
+
+		memset(&drm, 0, sizeof(drm));
+		drm.fd = -1;
+	}
+
+	return 0;
+}
+
 int
 GSGDRM_Init(SDL_Window *window)
 {
 	SDL_SysWMinfo wminfo;
-	struct gsg_card_res res;
-	uint32_t *crtcs, *connectors;
-	qboolean found;
 	struct gsg_crtc set;
 
 	if (drm.active)
@@ -464,44 +568,7 @@ GSGDRM_Init(SDL_Window *window)
 
 	drm.fd = wminfo.info.kmsdrm.drm_fd;
 
-	memset(&res, 0, sizeof(res));
-
-	if (ioctl(drm.fd, GSG_IOCTL_GETRESOURCES, &res) < 0 ||
-			!res.count_connectors || !res.count_crtcs)
-	{
-		Com_Printf("GameStation: DRM GETRESOURCES failed: %s\n", strerror(errno));
-		goto fail;
-	}
-
-	crtcs = calloc(res.count_crtcs, sizeof(*crtcs));
-	connectors = calloc(res.count_connectors, sizeof(*connectors));
-
-	if (!crtcs || !connectors)
-	{
-		free(crtcs);
-		free(connectors);
-		goto fail;
-	}
-
-	res.crtc_id_ptr = (uintptr_t)crtcs;
-	res.connector_id_ptr = (uintptr_t)connectors;
-	/* Counts without a matching array make the kernel write to NULL. */
-	res.count_fbs = 0;
-	res.count_encoders = 0;
-
-	if (ioctl(drm.fd, GSG_IOCTL_GETRESOURCES, &res) < 0)
-	{
-		Com_Printf("GameStation: DRM GETRESOURCES fetch failed: %s\n", strerror(errno));
-		free(crtcs);
-		free(connectors);
-		goto fail;
-	}
-
-	found = GSGDRM_FindOutput(&res, crtcs, connectors);
-	free(crtcs);
-	free(connectors);
-
-	if (!found)
+	if (!GSGDRM_QueryOutput())
 	{
 		Com_Printf("GameStation: direct DRM found no connected display.\n");
 		goto fail;

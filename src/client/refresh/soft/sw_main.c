@@ -2636,6 +2636,10 @@ static rserr_t
 SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 {
 	rserr_t retval = rserr_ok;
+#ifdef GSG_DIRECT_DRM
+	int drm_width = 0, drm_height = 0;
+	qboolean drm_native = false;
+#endif
 
 	Com_Printf("Setting mode %d:", mode );
 
@@ -2645,8 +2649,27 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 		return rserr_invalid_mode;
 	}
 
+#ifdef GSG_DIRECT_DRM
+	/* SDL only knows the internal panel, but the direct presenter
+	   drives the connected (HDMI) display: native is that display. */
+	if (fullscreen && (mode == -2 || fullscreen == 2) &&
+			GSGDRM_GetOutputSize(&drm_width, &drm_height))
+	{
+		drm_native = true;
+		*pwidth = drm_width;
+		*pheight = drm_height;
+		/* The window just has to cover the SDL display, the presenter
+		   scales to the real output. Exclusive mode switches fail. */
+		fullscreen = 2;
+	}
+#endif
+
 	/* We trying to get resolution from desktop */
-	if (mode == -2)
+	if (mode == -2
+#ifdef GSG_DIRECT_DRM
+			&& !drm_native
+#endif
+			)
 	{
 		if (!ri.GLimp_GetDesktopMode(pwidth, pheight))
 		{
@@ -2657,7 +2680,11 @@ SWimp_SetMode(int *pwidth, int *pheight, int mode, int fullscreen )
 
 	Com_Printf(" %dx%d (vid_fullscreen %i)\n", *pwidth, *pheight, fullscreen);
 
-	if (fullscreen == 2)
+	if (fullscreen == 2
+#ifdef GSG_DIRECT_DRM
+			&& !drm_native
+#endif
+			)
 	{
 		int real_height, real_width;
 

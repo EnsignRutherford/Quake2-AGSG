@@ -16,6 +16,11 @@
    caller should fall back to a regular SDL renderer. */
 int GSGDRM_Init(SDL_Window *window);
 
+/* Size of the display the presenter will use (the connected HDMI output,
+   else the panel), queryable before any SDL window exists. Returns 0 if
+   unknown. */
+int GSGDRM_GetOutputSize(int *width, int *height);
+
 /* Restores the original CRTC and releases all DRM resources. */
 void GSGDRM_Shutdown(void);
 
