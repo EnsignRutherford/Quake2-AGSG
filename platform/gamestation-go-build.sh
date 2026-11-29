@@ -82,7 +82,7 @@ export LDLIBS="-lm -ldl -rdynamic"
 
 cd "$root"
 # Compiler flags are not tracked by the Makefile dependencies.
-signature="sdk=$SDK gcc=$gcc_version cflags=$CFLAGS ldflags=$LDFLAGS"
+signature="sdk=$SDK gcc=$gcc_version gsgdrm=1 cflags=$CFLAGS ldflags=$LDFLAGS"
 if [[ "$(cat build/.gamestation-go-config 2>/dev/null || true)" != "$signature" ]]; then
     rm -rf build release
 fi
@@ -100,6 +100,7 @@ make -j"$JOBS" \
     WITH_RPATH=no \
     WITH_OPENAL=no \
     WITH_XDG=no \
+    WITH_GSG_DRM=yes \
     "${targets[@]}"
 
 if [[ " ${targets[*]} " != *" client "* ]]; then

@@ -29,6 +29,11 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "header/local.h"
 
+#if defined(YQ2_GAMESTATION_GO) && !defined(USE_SDL3)
+#include "header/gsg_drm.h"
+#define GSG_DIRECT_DRM
+#endif
+
 #define NUMSTACKEDGES		2048
 #define NUMSTACKSURFACES	1024
 #define MAXALIASVERTS		2048
@@ -1783,6 +1788,13 @@ static SDL_Window	*window = NULL;
 static SDL_Texture	*texture = NULL;
 static SDL_Renderer	*renderer = NULL;
 
+#ifdef GSG_DIRECT_DRM
+/* Frames are presented through DRM dumb buffers, not an SDL renderer. */
+static qboolean	gsg_direct = false;
+static uint16_t	*gsg_frame = NULL;
+static Uint32	*gsg_argb = NULL;
+#endif
+
 /*
 ============
 RE_SetSky
@@ -1874,6 +1886,11 @@ RE_Draw_StretchRawColor(int x, int y, int w, int h, int cols, int rows,
 
 	/* Copy to original buffers */
 	RE_Draw_StretchRaw(x, y, w, h, cols, rows, data, bits);
+
+	if (!texture)
+	{
+		return;
+	}
 
 	if (bits != 32 || x || y ||
 		(w != vid_buffer_width) ||
@@ -2015,6 +2032,36 @@ RE_InitContext(void *win)
 	snprintf(title, sizeof(title), "Yamagi Quake II %s - Soft Render", YQ2VERSION);
 	SDL_SetWindowTitle(window, title);
 
+#ifdef GSG_DIRECT_DRM
+	if (GSGDRM_Init(window))
+	{
+		gsg_direct = true;
+		IsHighDPIaware = false;
+		vid_buffer_height = vid.height;
+		vid_buffer_width = vid.width;
+
+		gsg_frame = malloc((size_t)vid_buffer_width * vid_buffer_height * sizeof(*gsg_frame));
+		gsg_argb = malloc((size_t)vid_buffer_width * vid_buffer_height * sizeof(*gsg_argb));
+
+		if (!gsg_frame || !gsg_argb)
+		{
+			Com_Printf("Can't allocate direct DRM frame buffers\n");
+			GSGDRM_Shutdown();
+			gsg_direct = false;
+			free(gsg_frame);
+			gsg_frame = NULL;
+			free(gsg_argb);
+			gsg_argb = NULL;
+			return false;
+		}
+
+		R_InitGraphics(vid_buffer_width, vid_buffer_height);
+		SWimp_CreateRender(vid_buffer_width, vid_buffer_height);
+
+		return true;
+	}
+#endif
+
 	if (r_vsync->value)
 	{
 #ifdef USE_SDL3
@@ -2107,6 +2154,14 @@ RE_InitContext(void *win)
  */
 void RE_GetDrawableSize(int* width, int* height)
 {
+#ifdef GSG_DIRECT_DRM
+	if (gsg_direct)
+	{
+		SDL_GetWindowSize(window, width, height);
+		return;
+	}
+#endif
+
 #ifdef USE_SDL3
 	SDL_GetCurrentRenderOutputSize(renderer, width, height);
 #else
@@ -2229,6 +2284,15 @@ RE_ShutdownContext(void)
 		SDL_DestroyRenderer(renderer);
 	}
 	renderer = NULL;
+
+#ifdef GSG_DIRECT_DRM
+	GSGDRM_Shutdown();
+	gsg_direct = false;
+	free(gsg_frame);
+	gsg_frame = NULL;
+	free(gsg_argb);
+	gsg_argb = NULL;
+#endif
 }
 
 /*
@@ -2339,6 +2403,14 @@ RE_CleanFrame(void)
 	memset(swap_buffers, 0,
 		vid_buffer_height * vid_buffer_width * sizeof(pixel_t) * 2);
 
+#ifdef GSG_DIRECT_DRM
+	if (gsg_direct)
+	{
+		VID_NoDamageBuffer();
+		return;
+	}
+#endif
+
 #ifdef USE_SDL3
 	if (!SDL_LockTexture(texture, NULL, (void**)&pixels, &pitch))
 #else
@@ -2357,6 +2429,58 @@ RE_CleanFrame(void)
 	VID_NoDamageBuffer();
 }
 
+#ifdef GSG_DIRECT_DRM
+/*
+ * Converts the whole 8 bit frame to RGB565 and hands it to the DRM
+ * presenter, which scales it to the display and page-flips.
+ */
+static void
+RE_DirectPresent(void)
+{
+	const size_t count = (size_t)vid_buffer_width * vid_buffer_height;
+	size_t i;
+
+	if (sw_anisotropic->value > 0 && !fastmoving)
+	{
+		SDL_Rect rect;
+
+		rect.x = 0;
+		rect.y = 0;
+		rect.w = vid_buffer_width;
+		rect.h = vid_buffer_height;
+
+		RE_CopyFrame(gsg_argb, vid_buffer_width, &rect);
+
+		for (i = 0; i < count; i++)
+		{
+			const Uint32 p = gsg_argb[i];
+
+			gsg_frame[i] = ((p >> 8) & 0xF800) | ((p >> 5) & 0x07E0) | ((p >> 3) & 0x001F);
+		}
+	}
+	else
+	{
+		uint16_t pal565[256];
+		const unsigned char *palette = sw_state.currentpalette;
+
+		/* currentpalette is stored as B, G, R, A */
+		for (i = 0; i < 256; i++)
+		{
+			pal565[i] = ((palette[i * 4 + 2] >> 3) << 11) |
+				((palette[i * 4 + 1] >> 2) << 5) |
+				(palette[i * 4 + 0] >> 3);
+		}
+
+		for (i = 0; i < count; i++)
+		{
+			gsg_frame[i] = pal565[vid_buffer[i]];
+		}
+	}
+
+	GSGDRM_Present(gsg_frame, vid_buffer_width, vid_buffer_height);
+}
+#endif
+
 static void
 RE_FlushFrame(int vmin, int vmax)
 {
@@ -2369,6 +2493,21 @@ RE_FlushFrame(int vmin, int vmax)
 		/* Looks like we already updated everything */
 		return;
 	}
+
+#ifdef GSG_DIRECT_DRM
+	if (gsg_direct)
+	{
+		RE_DirectPresent();
+
+		/* replace use next buffer */
+		swap_current ++;
+		vid_buffer = swap_frames[swap_current&1];
+
+		/* All changes flushed */
+		VID_NoDamageBuffer();
+		return;
+	}
+#endif
 
 	if (!texture_high_color)
 	{

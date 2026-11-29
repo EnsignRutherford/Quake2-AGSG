@@ -100,6 +100,12 @@ WITH_SYSTEMDIR:=""
 # Enable XDG directories support
 WITH_XDG:=yes
 
+# WITH_GSG_DRM
+# Atari Gamestation Go: present the software renderer through a direct
+# DRM dumb buffer presenter (HDMI output) instead of an SDL renderer.
+# Linux/SDL2 only. Falls back to the SDL renderer at runtime on failure.
+WITH_GSG_DRM:=no
+
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
 # The app-bundle itself will not be created, but the runtime paths
@@ -502,6 +508,7 @@ config:
 	@echo "WITH_SYSTEMWIDE = $(WITH_SYSTEMWIDE)"
 	@echo "WITH_SYSTEMDIR = $(WITH_SYSTEMDIR)"
 	@echo "WITH_XDG = $(WITH_XDG)"
+	@echo "WITH_GSG_DRM = $(WITH_GSG_DRM)"
 	@echo "============================"
 	@echo ""
 
@@ -886,6 +893,10 @@ ref_soft:
 $(BINDIR)/ref_soft.so : CFLAGS += -fPIC
 $(BINDIR)/ref_soft.so : LDFLAGS += -shared
 
+ifeq ($(WITH_GSG_DRM),yes)
+$(BINDIR)/ref_soft.so : CFLAGS += -DYQ2_GAMESTATION_GO
+endif
+
 endif # OS specific ref_soft stuff
 
 $(BUILDDIR)/ref_soft/%.o: %.c
@@ -1188,6 +1199,7 @@ REFSOFT_OBJS_ := \
 	src/client/refresh/soft/sw_bsp.o \
 	src/client/refresh/soft/sw_draw.o \
 	src/client/refresh/soft/sw_edge.o \
+	src/client/refresh/soft/sw_gsg_drm.o \
 	src/client/refresh/soft/sw_image.o \
 	src/client/refresh/soft/sw_light.o \
 	src/client/refresh/soft/sw_main.o \

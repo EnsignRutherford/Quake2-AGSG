@@ -79,15 +79,31 @@ connected, and starts the game with `+set vid_renderer soft +set r_mode -1
 arguments are passed on.
 
 Environment overrides: `Q2_GSG_WIDTH`, `Q2_GSG_HEIGHT`, `Q2_GSG_FULLSCREEN`,
-`Q2_GSG_RENDER_DRIVER` (sets `SDL_RENDER_DRIVER`, e.g. `software`).
+`Q2_GSG_RENDER_DRIVER` (sets `SDL_RENDER_DRIVER`, only used by the SDL
+fallback), `Q2_GSG_NO_DIRECT_DRM=1` (disable the direct DRM presenter) and
+`Q2_GSG_STRETCH=1` (fill the display instead of keeping the aspect ratio).
+
+## Display output (HDMI)
+
+The stock SDL KMSDRM renderer does not work reliably on the Gamestation (it
+can drive the panel instead of HDMI, and is slow/unstable at 1080p). The
+build therefore uses `WITH_GSG_DRM=yes`, which compiles a direct DRM
+dumb-buffer presenter into `ref_soft.so` (`sw_gsg_drm.c`, ported from the
+presenter in the other AGSG ports). It borrows the DRM fd of SDL's KMSDRM
+window, prefers a connected HDMI/DP connector (otherwise the panel), uses that
+connector's preferred mode, scales the 8-bit software frame to it (RGB565,
+aspect ratio kept, black bars) and page-flips two buffers on vblank. The
+original CRTC is restored on exit. If anything fails it falls back to the SDL
+renderer. The log line `GameStation: direct DRM presenter on connector ...`
+shows which output was taken.
 
 ## Caveats
 
 - Not tested on hardware. The 640x480 default is a guess: the panel is
-  1024x600 and HDMI goes up to 1080p, scaled by SDL.
-- Unlike the other ports there is no custom DRM presenter; the soft renderer
-  uses the stock SDL renderer on KMSDRM. If the picture is wrong, try
-  `Q2_GSG_RENDER_DRIVER=software`.
+  1024x600 and HDMI goes up to 1080p, scaled by the presenter.
+- The direct presenter does not show 32-bit cinematics in full colour (they
+  are shown through the 8-bit palette path) and gives no hardware overlay
+  scaling.
 - No device-specific input patches (volume buttons, Home, trackball, keypad);
   only SDL gamecontroller/keyboard input with the shared controller DB.
 - No OpenAL and no libcurl (downloads disabled).
