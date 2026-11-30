@@ -154,6 +154,17 @@ configuration and exits, but only while the top-level main menu is active.
 It does nothing in submenus or during gameplay. The wireless gamepad's Home
 (`misc1`/`b29` on `LiteStar PC-GamePad`) does the same.
 
+## Volume buttons
+
+The volume buttons are ignored by the game. They live on the separate
+`zadc-keys` evdev device (`KEY_VOLUMEDOWN` 114 / `KEY_VOLUMEUP` 115), but in
+game mode the OS also remaps them to other inputs (e.g. a side-step or the
+fire button). `zadc-keys` is watched read-only (no grab) to timestamp real
+volume presses; `SDL_SCANCODE_VOLUME*`/`SDLK_VOLUME*` key events are dropped,
+and any new key, controller-button or stick/trigger press arriving while a
+volume button is held (up to 1 s) or within 250 ms after it is dropped.
+Releases always pass so nothing sticks; Home and the digit keys are exempt.
+
 ## Wireless gamepad
 
 Yamagi opens a single controller, but the built-in buttons (`agpio-keys`) and

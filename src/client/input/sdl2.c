@@ -36,6 +36,16 @@
 
 #include <SDL2/SDL.h>
 
+#if defined(YQ2_GAMESTATION_GO) && defined(__linux__)
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#include <linux/input.h>
+#define GSG_VOLUME_FILTER
+#endif
+
 #include "header/input.h"
 #include "header/gyro.h"
 #include "../header/keyboard.h"
@@ -842,6 +852,131 @@ qboolean IN_NumpadIsOn()
 
 /* ------------------------------------------------------------------ */
 
+#ifdef GSG_VOLUME_FILTER
+/*
+ * The console's volume buttons are a separate evdev device ("zadc-keys").
+ * In game mode the OS remaps them to other game inputs (a key, a controller
+ * button or an axis push) while still reporting the real KEY_VOLUMEUP /
+ * KEY_VOLUMEDOWN there. The device is only watched passively (no grab) to
+ * timestamp real volume presses, and new presses that arrive while one is
+ * held (and briefly after) are dropped. Releases always pass, so nothing
+ * can stick.
+ */
+static int gsg_zadc_fd = -1;
+static Uint32 gsg_zadc_nextscan;
+static Uint32 gsg_volume_last_ms[2]; // KEY_VOLUMEDOWN, KEY_VOLUMEUP
+static qboolean gsg_volume_held[2];
+
+static void
+GSG_ZadcTryOpen(void)
+{
+	char path[40];
+	char name[128];
+	Uint32 now = SDL_GetTicks();
+	int i;
+
+	if (gsg_zadc_fd >= 0 || (Sint32)(now - gsg_zadc_nextscan) < 0)
+	{
+		return;
+	}
+
+	gsg_zadc_nextscan = now + 2000;
+
+	for (i = 0; i < 32; i++)
+	{
+		int fd;
+
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+
+		if (fd < 0)
+		{
+			continue;
+		}
+
+		name[0] = '\0';
+
+		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 && strcmp(name, "zadc-keys") == 0)
+		{
+			gsg_zadc_fd = fd;
+			Com_Printf("GameStation: watching %s ('%s') for volume buttons.\n", path, name);
+			return;
+		}
+
+		close(fd);
+	}
+}
+
+static void
+GSG_ZadcDrain(void)
+{
+	struct input_event ev;
+	ssize_t result;
+
+	GSG_ZadcTryOpen();
+
+	if (gsg_zadc_fd < 0)
+	{
+		return;
+	}
+
+	while ((result = read(gsg_zadc_fd, &ev, sizeof(ev))) == sizeof(ev))
+	{
+		if (ev.type == EV_KEY && (ev.code == KEY_VOLUMEDOWN || ev.code == KEY_VOLUMEUP))
+		{
+			int idx = (ev.code == KEY_VOLUMEDOWN) ? 0 : 1;
+
+			gsg_volume_last_ms[idx] = SDL_GetTicks();
+			gsg_volume_held[idx] = (ev.value != 0);
+		}
+	}
+
+	if (result < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+	{
+		close(gsg_zadc_fd);
+		gsg_zadc_fd = -1;
+	}
+}
+
+static qboolean
+GSG_VolumeBlockActive(void)
+{
+	Uint32 now;
+	int i;
+
+	GSG_ZadcDrain();
+	now = SDL_GetTicks();
+
+	for (i = 0; i < 2; i++)
+	{
+		if (gsg_volume_last_ms[i] &&
+			(Uint32)(now - gsg_volume_last_ms[i]) < (gsg_volume_held[i] ? 1000u : 250u))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+GSG_VolumeFilterShutdown(void)
+{
+	if (gsg_zadc_fd >= 0)
+	{
+		close(gsg_zadc_fd);
+		gsg_zadc_fd = -1;
+	}
+}
+
+static qboolean
+GSG_IsDigitScancode(SDL_Scancode sc)
+{
+	return (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_0) ||
+		(sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_0);
+}
+#endif /* GSG_VOLUME_FILTER */
+
 /*
  * Updates the input queue state. Called every
  * frame by the client and does nearly all the
@@ -922,6 +1057,25 @@ IN_Update(void)
 			case SDL_KEYUP:
 			{
 				qboolean down = (event.type == SDL_KEYDOWN);
+
+#ifdef GSG_VOLUME_FILTER
+				/* Volume buttons never become game input. */
+				if (event.key.keysym.scancode == SDL_SCANCODE_VOLUMEUP ||
+					event.key.keysym.scancode == SDL_SCANCODE_VOLUMEDOWN ||
+					event.key.keysym.sym == SDLK_VOLUMEUP ||
+					event.key.keysym.sym == SDLK_VOLUMEDOWN)
+				{
+					break;
+				}
+
+				/* Neither do key presses remapped from them (digits come
+				   from the keypad and are exempt). */
+				if (down && !GSG_IsDigitScancode(event.key.keysym.scancode) &&
+					GSG_VolumeBlockActive())
+				{
+					break;
+				}
+#endif
 
 				/* workaround for AZERTY-keyboards, which don't have 1, 2, ..., 9, 0 in first row:
 				 * always map those physical keys (scancodes) to those keycodes anyway
@@ -1065,6 +1219,16 @@ IN_Update(void)
 			{
 				unsigned char btn = event.cbutton.button;
 
+#ifdef GSG_VOLUME_FILTER
+				/* A press right after/during a real volume button press is
+				   the OS remapping it; Home is never phantom. */
+				if (event.type == SDL_CONTROLLERBUTTONDOWN &&
+					btn != SDL_CONTROLLER_BUTTON_MISC1 && GSG_VolumeBlockActive())
+				{
+					break;
+				}
+#endif
+
 #ifdef YQ2_GAMESTATION_GO
 				/* The console's Home button saves the configuration and exits,
 				   but only from the top-level main menu. */
@@ -1089,6 +1253,15 @@ IN_Update(void)
 			case SDL_CONTROLLERAXISMOTION:  /* Handle Controller Motion */
 			{
 				int axis_value = event.caxis.value;
+
+#ifdef GSG_VOLUME_FILTER
+				/* Phantom axis push from the volume remap; returns to
+				   centre still pass so nothing sticks. */
+				if ((axis_value > 8000 || axis_value < -8000) && GSG_VolumeBlockActive())
+				{
+					break;
+				}
+#endif
 
 				switch (event.caxis.axis)
 				{
@@ -3066,6 +3239,10 @@ IN_Shutdown(void)
 	Com_Printf("Shutting down input.\n");
 
 	IN_Controller_Shutdown(false);
+
+#ifdef GSG_VOLUME_FILTER
+	GSG_VolumeFilterShutdown();
+#endif
 
 	const Uint32 subsystems = SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC;
 	if (SDL_WasInit(subsystems) == subsystems)
