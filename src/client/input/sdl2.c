@@ -43,6 +43,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <linux/input.h>
+#include <poll.h>
 #define GSG_VOLUME_FILTER
 #endif
 
@@ -939,21 +940,38 @@ GSG_ZadcDrain(void)
 }
 
 static qboolean
-GSG_VolumeBlockActive(void)
+GSG_VolumeBlockActive(qboolean wait)
 {
 	Uint32 now;
-	int i;
+	int i, pass;
 
-	GSG_ZadcDrain();
-	now = SDL_GetTicks();
-
-	for (i = 0; i < 2; i++)
+	for (pass = 0; pass < 2; pass++)
 	{
-		if (gsg_volume_last_ms[i] &&
-			(Uint32)(now - gsg_volume_last_ms[i]) < (gsg_volume_held[i] ? 1000u : 250u))
+		now = SDL_GetTicks();
+
+		for (i = 0; i < 2; i++)
 		{
-			return true;
+			if (gsg_volume_last_ms[i] &&
+				(Uint32)(now - gsg_volume_last_ms[i]) < (gsg_volume_held[i] ? 1000u : 250u))
+			{
+				return true;
+			}
 		}
+
+		/* The real volume event can trail the remapped one by a moment;
+		   give it a few milliseconds before accepting the press. */
+		if (wait && pass == 0 && gsg_zadc_fd >= 0)
+		{
+			struct pollfd pfd = { gsg_zadc_fd, POLLIN, 0 };
+
+			if (poll(&pfd, 1, 4) > 0)
+			{
+				GSG_ZadcDrain();
+				continue;
+			}
+		}
+
+		break;
 	}
 
 	return false;
@@ -994,6 +1012,12 @@ IN_Update(void)
 	static qboolean left_stick[4] = {false, false, false, false};   // left, right, up, down virtual keys
 
 	static int consoleKeyCode = 0;
+
+#ifdef GSG_VOLUME_FILTER
+	/* Keep volume activity current every frame, so a press at startup
+	   (e.g. during the attract loop) is already known. */
+	GSG_ZadcDrain();
+#endif
 
 	/* Get and process an event */
 	while (SDL_PollEvent(&event))
@@ -1071,7 +1095,7 @@ IN_Update(void)
 				/* Neither do key presses remapped from them (digits come
 				   from the keypad and are exempt). */
 				if (down && !GSG_IsDigitScancode(event.key.keysym.scancode) &&
-					GSG_VolumeBlockActive())
+					GSG_VolumeBlockActive(true))
 				{
 					break;
 				}
@@ -1223,7 +1247,7 @@ IN_Update(void)
 				/* A press right after/during a real volume button press is
 				   the OS remapping it; Home is never phantom. */
 				if (event.type == SDL_CONTROLLERBUTTONDOWN &&
-					btn != SDL_CONTROLLER_BUTTON_MISC1 && GSG_VolumeBlockActive())
+					btn != SDL_CONTROLLER_BUTTON_MISC1 && GSG_VolumeBlockActive(true))
 				{
 					break;
 				}
@@ -1257,7 +1281,7 @@ IN_Update(void)
 #ifdef GSG_VOLUME_FILTER
 				/* Phantom axis push from the volume remap; returns to
 				   centre still pass so nothing sticks. */
-				if ((axis_value > 8000 || axis_value < -8000) && GSG_VolumeBlockActive())
+				if ((axis_value > 8000 || axis_value < -8000) && GSG_VolumeBlockActive(false))
 				{
 					break;
 				}
@@ -3171,6 +3195,10 @@ IN_Init(void)
 	Cmd_AddCommand("-gyroaction", IN_GyroActionUp);
 
 	SDL_StartTextInput();
+
+#ifdef GSG_VOLUME_FILTER
+	GSG_ZadcDrain();
+#endif
 
 	IN_Controller_Init(false);
 

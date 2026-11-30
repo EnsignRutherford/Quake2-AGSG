@@ -164,6 +164,9 @@ volume presses; `SDL_SCANCODE_VOLUME*`/`SDLK_VOLUME*` key events are dropped,
 and any new key, controller-button or stick/trigger press arriving while a
 volume button is held (up to 1 s) or within 250 ms after it is dropped.
 Releases always pass so nothing sticks; Home and the digit keys are exempt.
+`zadc-keys` is opened at startup and polled every frame, and a candidate
+press waits up to 4 ms for the real volume event, so a press during the
+attract-loop demo does not break into the menu.
 
 ## Wireless gamepad
 
