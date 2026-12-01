@@ -842,6 +842,27 @@ static menuframework_s s_keys_menu;
 static menuframework_s s_joy_menu;
 static menuaction_s s_keys_actions[ARRLEN(bindnames)];
 
+#ifdef YQ2_GAMESTATION_GO
+/*
+ * The GameStation Go keypad (0-9, *, #) arrives as plain ASCII keys. The
+ * controller menus treat them like gamepad buttons so they can be bound there.
+ */
+static const char keypad_keys[] = "0123456789*#";
+
+static qboolean
+M_IsKeypadKey(int key)
+{
+	return key > 0 && key < 127 && strchr(keypad_keys, key) != NULL;
+}
+#else
+static qboolean
+M_IsKeypadKey(int key)
+{
+	(void)key;
+	return false;
+}
+#endif
+
 static void
 M_UnbindCommand(char *command, int scope)
 {
@@ -873,6 +894,17 @@ M_UnbindCommand(char *command, int scope)
 		if (!strcmp(b, command))
 		{
 			Key_SetBinding(j, "");
+		}
+	}
+
+	if (scope == KEYS_CONTROLLER)
+	{
+		for (j = 1; j < 127; j++)
+		{
+			if (M_IsKeypadKey(j) && keybindings[j] && !strcmp(keybindings[j], command))
+			{
+				Key_SetBinding(j, "");
+			}
 		}
 	}
 }
@@ -917,6 +949,18 @@ M_FindKeysForCommand(char *command, int *twokeys, int scope)
 			if (count == 2)
 			{
 				break;
+			}
+		}
+	}
+
+	if (scope == KEYS_CONTROLLER)
+	{
+		for (j = 1; j < 127 && count < 2; j++)
+		{
+			if (M_IsKeypadKey(j) && keybindings[j] && !strcmp(keybindings[j], command))
+			{
+				twokeys[count] = j;
+				count++;
 			}
 		}
 	}
@@ -1372,8 +1416,8 @@ ControllerButtons_MenuKey(menuframework_s *m, int key)
 
 	if (menukeyitem_bind)
 	{
-		// Only controller buttons allowed
-		if (key >= K_JOY_FIRST_BTN)
+		// Only controller buttons (and the keypad on GameStation Go) allowed
+		if (key >= K_JOY_FIRST_BTN || M_IsKeypadKey(key))
 		{
 			char cmd[1024];
 

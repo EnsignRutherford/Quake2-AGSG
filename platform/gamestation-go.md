@@ -164,13 +164,15 @@ turned into Quake II keys, all bindable in the controls menu or with `bind`:
 
 | Keypad | Key | Bind in |
 |---|---|---|
-| `0`-`9` | `0`-`9` | keys menu (default config binds `1`-`9` to the weapons) |
-| `*`, `#` | `*`, `#` | keys menu |
+| `0`-`9` | `0`-`9` | keys menu or controller buttons menu (default config binds `1`-`9` to the weapons) |
+| `*`, `#` | `*`, `#` | keys menu or controller buttons menu |
 | SETTINGS | `BTN_GUIDE` | controller buttons menu |
 | CREDIT | `PADDL_RIGHT1` | controller buttons menu |
 | HOME | `BTN_MISC1` | controller buttons menu |
 
-The digits, `*` and `#` also type text in the console and menus. The wireless
+The digits, `*` and `#` also type text in the console and menus. The controller
+buttons menu accepts them too (they show up there as `1`, `*`, ...); they have
+no ALT variants, since the ALT selector only applies to gamepad buttons. The wireless
 gamepad's keypad ("LiteStar PC-GamePad") provides digits, `*` and `#` the same
 way; it has no SETTINGS or CREDIT. The log shows `GameStation: keypad on ...`
 for each node found. The volume buttons are never turned into input (see
