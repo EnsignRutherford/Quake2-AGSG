@@ -150,9 +150,31 @@ resolves via `addr2line`.
 ## Home button
 
 The built-in Home button (`misc1`/`b25` on `agpio-keys`) saves the
-configuration and exits, but only while the top-level main menu is active.
-It does nothing in submenus or during gameplay. The wireless gamepad's Home
-(`misc1`/`b29` on `LiteStar PC-GamePad`) does the same.
+configuration and exits while the top-level main menu is active. Everywhere
+else it is an ordinary controller button (`BTN_MISC1`) that can be bound in
+the controller menus. The wireless gamepad's Home (`misc1`/`b29` on
+`LiteStar PC-GamePad`) does the same.
+
+## Keypad
+
+SDL's KMSDRM input never delivers the keypad to the game, so the `agpio-keys`
+evdev nodes are read directly in `src/client/input/sdl2.c` (passively, no
+grab; nodes that appear late are picked up by a periodic rescan) and
+turned into Quake II keys, all bindable in the controls menu or with `bind`:
+
+| Keypad | Key | Bind in |
+|---|---|---|
+| `0`-`9` | `0`-`9` | keys menu (default config binds `1`-`9` to the weapons) |
+| `*`, `#` | `*`, `#` | keys menu |
+| SETTINGS | `BTN_GUIDE` | controller buttons menu |
+| CREDIT | `PADDL_RIGHT1` | controller buttons menu |
+| HOME | `BTN_MISC1` | controller buttons menu |
+
+The digits, `*` and `#` also type text in the console and menus. The wireless
+gamepad's keypad ("LiteStar PC-GamePad") provides digits, `*` and `#` the same
+way; it has no SETTINGS or CREDIT. The log shows `GameStation: keypad on ...`
+for each node found. The volume buttons are never turned into input (see
+below).
 
 ## Volume buttons
 
@@ -176,8 +198,8 @@ the paired wireless gamepad (`LiteStar PC-GamePad`, mapping in
 hotplug event. On GameStation builds every game controller found at startup
 is opened and their events are merged, so both work at once with the same
 bindings. Pair the pad before starting the game; the log shows
-`Also enabled game controller N, 'LiteStar PC-GamePad'`. Its keypad digits
-are not handled; its trackball is read as described below.
+`Also enabled game controller N, 'LiteStar PC-GamePad'`. Its keypad is read
+as described above; its trackball as described below.
 
 ## Trackball
 
@@ -212,6 +234,8 @@ defaults" in the controls menu restores these.
 - The direct presenter does not show 32-bit cinematics in full colour (they
   are shown through the 8-bit palette path) and gives no hardware overlay
   scaling.
-- The trackball support is untested on hardware.
-- No other device-specific input patches (keypad digits); only SDL gamecontroller/keyboard input with the shared controller DB.
+- The trackball support is untested on hardware, as is the keypad reader (the
+  key codes follow the other AGSG ports: `KEY_KP0`-`KEY_KP9`, `KEY_9` = `*`,
+  `KEY_0` = `#`, `KEY_Q` = SETTINGS, `BTN_MODE` = CREDIT).
+- No other device-specific input patches; only SDL gamecontroller/keyboard input with the shared controller DB.
 - No OpenAL and no libcurl (downloads disabled).

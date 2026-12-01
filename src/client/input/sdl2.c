@@ -47,6 +47,7 @@
 #include <stdlib.h>
 #define GSG_VOLUME_FILTER
 #define GSG_TRACKBALL
+#define GSG_KEYPAD
 #endif
 
 #include "header/input.h"
@@ -997,35 +998,12 @@ GSG_IsDigitScancode(SDL_Scancode sc)
 }
 #endif /* GSG_VOLUME_FILTER */
 
-#ifdef GSG_TRACKBALL
-/*
- * The console's built-in trackball ("XC Track Ball") reports its motion on
- * REL_Z / REL_RX instead of REL_X / REL_Y, and SDL's KMSDRM input never turns
- * it into mouse events. It is read directly here and fed into the mouse
- * accumulators, so free look and the mouse buttons work. The device is
- * grabbed so SDL cannot deliver the same events a second time. The wireless
- * gamepad's trackball uses the same REL_Z / REL_RX quirk; it is read passively
- * (SDL still delivers its buttons and any REL_X / REL_Y motion).
- *
- * In menus the ball moves the selection (arrow keys), the left button is
- * Enter and the right button Escape. The ball's LED ring must be switched on
- * for it to report anything.
- *
- * Q2_GSG_TRACKBALL_DEVICE=/dev/input/eventN forces the built-in ball's node.
- */
-#define GSG_TB_MENU_STEP 4 /* counts per menu step */
-
-static int gsg_tb_fd = -1;     /* built-in trackball, grabbed */
-static int gsg_pad_tb_fd = -1; /* wireless gamepad trackball, passive */
-static Uint32 gsg_tb_nextscan;
-static unsigned int gsg_tb_hash;
-static int gsg_tb_settle;
-
+#if defined(GSG_TRACKBALL) || defined(GSG_KEYPAD)
 /* Probing every /dev/input/event* node is slow on this device, so only
    rescan when the kernel's input device list changed (plus a few settle
-   rounds for late /dev nodes). */
+   rounds for late /dev nodes). The caller keeps its own state. */
 static qboolean
-GSG_TrackballDevicesChanged(void)
+GSG_DevicesChanged(unsigned int *last_hash, int *settle)
 {
 	char buf[1024];
 	unsigned int hash = 2166136261u;
@@ -1053,21 +1031,46 @@ GSG_TrackballDevicesChanged(void)
 		hash = 1;
 	}
 
-	if (hash != gsg_tb_hash)
+	if (hash != *last_hash)
 	{
-		gsg_tb_hash = hash;
-		gsg_tb_settle = 3;
+		*last_hash = hash;
+		*settle = 3;
 		return true;
 	}
 
-	if (gsg_tb_settle > 0)
+	if (*settle > 0)
 	{
-		gsg_tb_settle--;
+		(*settle)--;
 		return true;
 	}
 
 	return false;
 }
+#endif
+
+#ifdef GSG_TRACKBALL
+/*
+ * The console's built-in trackball ("XC Track Ball") reports its motion on
+ * REL_Z / REL_RX instead of REL_X / REL_Y, and SDL's KMSDRM input never turns
+ * it into mouse events. It is read directly here and fed into the mouse
+ * accumulators, so free look and the mouse buttons work. The device is
+ * grabbed so SDL cannot deliver the same events a second time. The wireless
+ * gamepad's trackball uses the same REL_Z / REL_RX quirk; it is read passively
+ * (SDL still delivers its buttons and any REL_X / REL_Y motion).
+ *
+ * In menus the ball moves the selection (arrow keys), the left button is
+ * Enter and the right button Escape. The ball's LED ring must be switched on
+ * for it to report anything.
+ *
+ * Q2_GSG_TRACKBALL_DEVICE=/dev/input/eventN forces the built-in ball's node.
+ */
+#define GSG_TB_MENU_STEP 4 /* counts per menu step */
+
+static int gsg_tb_fd = -1;     /* built-in trackball, grabbed */
+static int gsg_pad_tb_fd = -1; /* wireless gamepad trackball, passive */
+static Uint32 gsg_tb_nextscan;
+static unsigned int gsg_tb_hash;
+static int gsg_tb_settle;
 
 static qboolean
 GSG_HasRelAxes(int fd, int axis_a, int axis_b)
@@ -1100,7 +1103,7 @@ GSG_TrackballTryOpen(void)
 
 	gsg_tb_nextscan = now + 2000;
 
-	if (!GSG_TrackballDevicesChanged())
+	if (!GSG_DevicesChanged(&gsg_tb_hash, &gsg_tb_settle))
 	{
 		return;
 	}
@@ -1325,6 +1328,213 @@ GSG_TrackballShutdown(void)
 }
 #endif /* GSG_TRACKBALL */
 
+#ifdef GSG_KEYPAD
+/*
+ * The console's keypad (digits, '*', '#', SETTINGS, CREDIT) is reported on
+ * the "agpio-keys" evdev nodes, but SDL's KMSDRM input never delivers it as
+ * keyboard events, so it could not be used in menus or bound to actions.
+ * The nodes are read directly (passively, no grab) and turned into Quake II
+ * keys:
+ *
+ *   0-9      ASCII '0'-'9' (keyboard keys, typed text, bindable in the keys
+ *            menu; the default config binds 1-9 to the weapons)
+ *   *, #     ASCII '*' and '#' (keyboard keys)
+ *   SETTINGS BTN_GUIDE   (controller button, bindable in the controller menus)
+ *   CREDIT   PADDL_RIGHT1 (controller button)
+ *   HOME     BTN_MISC1 (controller button, delivered by SDL's game controller
+ *            events; it still exits from the top-level main menu)
+ *
+ * The wireless gamepad's own keypad ("LiteStar PC-GamePad") provides the
+ * digits, '*' and '#' only. The volume buttons are never turned into input.
+ */
+#define GSG_KP_MAX_FDS 8
+
+static int gsg_kp_fds[GSG_KP_MAX_FDS];
+static int gsg_kp_nodes[GSG_KP_MAX_FDS]; /* event node index per fd */
+static qboolean gsg_kp_is_pad[GSG_KP_MAX_FDS];
+static int gsg_kp_count;
+static Uint32 gsg_kp_nextscan;
+static unsigned int gsg_kp_hash;
+static int gsg_kp_settle;
+
+/* The OS creates an additional agpio-keys instance when a game takes over,
+   so rescan for nodes that appear late; opened nodes are deduplicated by
+   their index. */
+static void
+GSG_KeypadTryOpen(void)
+{
+	Uint32 now = SDL_GetTicks();
+	int i;
+
+	if (gsg_kp_count >= GSG_KP_MAX_FDS || (Sint32)(now - gsg_kp_nextscan) < 0)
+	{
+		return;
+	}
+
+	gsg_kp_nextscan = now + 2000;
+
+	if (!GSG_DevicesChanged(&gsg_kp_hash, &gsg_kp_settle))
+	{
+		return;
+	}
+
+	for (i = 0; i < 32 && gsg_kp_count < GSG_KP_MAX_FDS; i++)
+	{
+		char path[40];
+		char name[128];
+		char lowered[128];
+		qboolean known = false;
+		qboolean is_pad;
+		size_t j;
+		int fd;
+
+		for (j = 0; j < (size_t)gsg_kp_count; j++)
+		{
+			if (gsg_kp_nodes[j] == i)
+			{
+				known = true;
+				break;
+			}
+		}
+
+		if (known)
+		{
+			continue;
+		}
+
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+
+		if (fd < 0)
+		{
+			continue;
+		}
+
+		name[0] = '\0';
+
+		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) < 0)
+		{
+			name[0] = '\0';
+		}
+
+		for (j = 0; name[j] && j < sizeof(lowered) - 1; j++)
+		{
+			char c = name[j];
+
+			lowered[j] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+		}
+
+		lowered[j] = '\0';
+		is_pad = strstr(lowered, "litestar") != NULL;
+
+		if (is_pad || strcmp(name, "agpio-keys") == 0)
+		{
+			gsg_kp_fds[gsg_kp_count] = fd;
+			gsg_kp_nodes[gsg_kp_count] = i;
+			gsg_kp_is_pad[gsg_kp_count] = is_pad;
+			gsg_kp_count++;
+			Com_Printf("GameStation: keypad on %s ('%s'), passive.\n", path, name);
+			continue;
+		}
+
+		close(fd);
+	}
+}
+
+/* Digits, '*' and '#' behave like typed keyboard keys: a key event for
+   bindings plus a character for the console, menus and the bind prompt. */
+static void
+GSG_KeypadCharKey(int key, qboolean down)
+{
+	Key_Event(key, down, false);
+
+	if (down)
+	{
+		Char_Event(key);
+	}
+}
+
+static void
+GSG_KeypadEvent(int code, qboolean down, qboolean is_pad)
+{
+	switch (code)
+	{
+		case KEY_KP1: GSG_KeypadCharKey('1', down); break;
+		case KEY_KP2: GSG_KeypadCharKey('2', down); break;
+		case KEY_KP3: GSG_KeypadCharKey('3', down); break;
+		case KEY_KP4: GSG_KeypadCharKey('4', down); break;
+		case KEY_KP5: GSG_KeypadCharKey('5', down); break;
+		case KEY_KP6: GSG_KeypadCharKey('6', down); break;
+		case KEY_KP7: GSG_KeypadCharKey('7', down); break;
+		case KEY_KP8: GSG_KeypadCharKey('8', down); break;
+		case KEY_KP9: GSG_KeypadCharKey('9', down); break;
+		case KEY_KP0: GSG_KeypadCharKey('0', down); break;
+		case KEY_9: GSG_KeypadCharKey('*', down); break;
+		case KEY_0: GSG_KeypadCharKey('#', down); break;
+		case KEY_Q: /* SETTINGS */
+			if (!is_pad)
+			{
+				Key_Event(K_BTN_GUIDE, down, true);
+			}
+			break;
+		case BTN_MODE: /* CREDIT */
+			if (!is_pad)
+			{
+				Key_Event(K_PADDLE_RIGHT_1, down, true);
+			}
+			break;
+	}
+}
+
+static void
+GSG_KeypadPoll(void)
+{
+	int i;
+
+	GSG_KeypadTryOpen();
+
+	for (i = 0; i < gsg_kp_count; i++)
+	{
+		struct input_event ev;
+		ssize_t result;
+
+		while ((result = read(gsg_kp_fds[i], &ev, sizeof(ev))) == sizeof(ev))
+		{
+			/* Skip autorepeat; the volume buttons never become input. */
+			if (ev.type != EV_KEY || ev.value > 1 ||
+				ev.code == KEY_VOLUMEDOWN || ev.code == KEY_VOLUMEUP)
+			{
+				continue;
+			}
+
+			GSG_KeypadEvent(ev.code, ev.value != 0, gsg_kp_is_pad[i]);
+		}
+
+		if (result < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+		{
+			close(gsg_kp_fds[i]);
+			gsg_kp_count--;
+			gsg_kp_fds[i] = gsg_kp_fds[gsg_kp_count];
+			gsg_kp_nodes[i] = gsg_kp_nodes[gsg_kp_count];
+			gsg_kp_is_pad[i] = gsg_kp_is_pad[gsg_kp_count];
+			i--;
+		}
+	}
+}
+
+static void
+GSG_KeypadShutdown(void)
+{
+	while (gsg_kp_count > 0)
+	{
+		close(gsg_kp_fds[--gsg_kp_count]);
+	}
+
+	gsg_kp_nextscan = 0;
+	gsg_kp_hash = 0;
+}
+#endif /* GSG_KEYPAD */
+
 /*
  * Updates the input queue state. Called every
  * frame by the client and does nearly all the
@@ -1351,6 +1561,10 @@ IN_Update(void)
 
 #ifdef GSG_TRACKBALL
 	GSG_TrackballPoll();
+#endif
+
+#ifdef GSG_KEYPAD
+	GSG_KeypadPoll();
 #endif
 
 	/* Get and process an event */
@@ -1588,18 +1802,15 @@ IN_Update(void)
 #endif
 
 #ifdef YQ2_GAMESTATION_GO
-				/* The console's Home button saves the configuration and exits,
-				   but only from the top-level main menu. */
-				if (btn == SDL_CONTROLLER_BUTTON_MISC1)
+				/* The console's Home button saves the configuration and exits
+				   from the top-level main menu; everywhere else it is an
+				   ordinary bindable button (BTN_MISC1). */
+				if (btn == SDL_CONTROLLER_BUTTON_MISC1 &&
+					event.type == SDL_CONTROLLERBUTTONDOWN &&
+					cls.key_dest == key_menu && M_IsMainMenuActive())
 				{
-					if (event.type == SDL_CONTROLLERBUTTONDOWN &&
-						cls.key_dest == key_menu && M_IsMainMenuActive())
-					{
-						Com_Printf("Home pressed in the main menu, exiting.\n");
-						Com_Quit();
-					}
-
-					break;
+					Com_Printf("Home pressed in the main menu, exiting.\n");
+					Com_Quit();
 				}
 #endif
 
@@ -3608,6 +3819,9 @@ IN_Shutdown(void)
 
 #ifdef GSG_TRACKBALL
 	GSG_TrackballShutdown();
+#endif
+#ifdef GSG_KEYPAD
+	GSG_KeypadShutdown();
 #endif
 
 	const Uint32 subsystems = SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC;
