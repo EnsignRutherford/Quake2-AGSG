@@ -44,7 +44,9 @@
 #include <unistd.h>
 #include <linux/input.h>
 #include <poll.h>
+#include <stdlib.h>
 #define GSG_VOLUME_FILTER
+#define GSG_TRACKBALL
 #endif
 
 #include "header/input.h"
@@ -995,6 +997,334 @@ GSG_IsDigitScancode(SDL_Scancode sc)
 }
 #endif /* GSG_VOLUME_FILTER */
 
+#ifdef GSG_TRACKBALL
+/*
+ * The console's built-in trackball ("XC Track Ball") reports its motion on
+ * REL_Z / REL_RX instead of REL_X / REL_Y, and SDL's KMSDRM input never turns
+ * it into mouse events. It is read directly here and fed into the mouse
+ * accumulators, so free look and the mouse buttons work. The device is
+ * grabbed so SDL cannot deliver the same events a second time. The wireless
+ * gamepad's trackball uses the same REL_Z / REL_RX quirk; it is read passively
+ * (SDL still delivers its buttons and any REL_X / REL_Y motion).
+ *
+ * In menus the ball moves the selection (arrow keys), the left button is
+ * Enter and the right button Escape. The ball's LED ring must be switched on
+ * for it to report anything.
+ *
+ * Q2_GSG_TRACKBALL_DEVICE=/dev/input/eventN forces the built-in ball's node.
+ */
+#define GSG_TB_MENU_STEP 4 /* counts per menu step */
+
+static int gsg_tb_fd = -1;     /* built-in trackball, grabbed */
+static int gsg_pad_tb_fd = -1; /* wireless gamepad trackball, passive */
+static Uint32 gsg_tb_nextscan;
+static unsigned int gsg_tb_hash;
+static int gsg_tb_settle;
+
+/* Probing every /dev/input/event* node is slow on this device, so only
+   rescan when the kernel's input device list changed (plus a few settle
+   rounds for late /dev nodes). */
+static qboolean
+GSG_TrackballDevicesChanged(void)
+{
+	char buf[1024];
+	unsigned int hash = 2166136261u;
+	ssize_t got;
+	ssize_t i;
+	int fd = open("/proc/bus/input/devices", O_RDONLY | O_CLOEXEC);
+
+	if (fd < 0)
+	{
+		return true;
+	}
+
+	while ((got = read(fd, buf, sizeof(buf))) > 0)
+	{
+		for (i = 0; i < got; i++)
+		{
+			hash = (hash ^ (unsigned char)buf[i]) * 16777619u;
+		}
+	}
+
+	close(fd);
+
+	if (!hash)
+	{
+		hash = 1;
+	}
+
+	if (hash != gsg_tb_hash)
+	{
+		gsg_tb_hash = hash;
+		gsg_tb_settle = 3;
+		return true;
+	}
+
+	if (gsg_tb_settle > 0)
+	{
+		gsg_tb_settle--;
+		return true;
+	}
+
+	return false;
+}
+
+static qboolean
+GSG_HasRelAxes(int fd, int axis_a, int axis_b)
+{
+	unsigned char bits[(REL_MAX + 8) / 8];
+
+	memset(bits, 0, sizeof(bits));
+
+	if (ioctl(fd, EVIOCGBIT(EV_REL, sizeof(bits)), bits) <= 0)
+	{
+		return false;
+	}
+
+	return (bits[axis_a >> 3] & (1 << (axis_a & 7))) &&
+		(bits[axis_b >> 3] & (1 << (axis_b & 7)));
+}
+
+static void
+GSG_TrackballTryOpen(void)
+{
+	Uint32 now = SDL_GetTicks();
+	const char *forced;
+	int i;
+
+	if ((gsg_tb_fd >= 0 && gsg_pad_tb_fd >= 0) ||
+		(Sint32)(now - gsg_tb_nextscan) < 0)
+	{
+		return;
+	}
+
+	gsg_tb_nextscan = now + 2000;
+
+	if (!GSG_TrackballDevicesChanged())
+	{
+		return;
+	}
+
+	forced = getenv("Q2_GSG_TRACKBALL_DEVICE");
+
+	if (forced && forced[0] && gsg_tb_fd < 0)
+	{
+		int fd = open(forced, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+
+		if (fd >= 0)
+		{
+			gsg_tb_fd = fd;
+			Com_Printf("GameStation: trackball on %s, grab %s.\n", forced,
+				ioctl(fd, EVIOCGRAB, 1) == 0 ? "ok" : strerror(errno));
+		}
+	}
+
+	for (i = 0; i < 32; i++)
+	{
+		char path[40];
+		char name[128];
+		char lowered[128];
+		size_t j;
+		int fd;
+
+		if (gsg_tb_fd >= 0 && gsg_pad_tb_fd >= 0)
+		{
+			break;
+		}
+
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+
+		if (fd < 0)
+		{
+			continue;
+		}
+
+		name[0] = '\0';
+
+		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) < 0)
+		{
+			name[0] = '\0';
+		}
+
+		for (j = 0; name[j] && j < sizeof(lowered) - 1; j++)
+		{
+			char c = name[j];
+
+			lowered[j] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+		}
+
+		lowered[j] = '\0';
+
+		if (gsg_tb_fd < 0 && strstr(lowered, "track") && strstr(lowered, "ball"))
+		{
+			gsg_tb_fd = fd;
+			Com_Printf("GameStation: trackball on %s ('%s'), grab %s.\n", path,
+				name, ioctl(fd, EVIOCGRAB, 1) == 0 ? "ok" : strerror(errno));
+			continue;
+		}
+
+		if (gsg_pad_tb_fd < 0 && strstr(lowered, "litestar") &&
+			GSG_HasRelAxes(fd, REL_Z, REL_RX))
+		{
+			gsg_pad_tb_fd = fd;
+			Com_Printf("GameStation: gamepad trackball on %s ('%s'), passive.\n",
+				path, name);
+			continue;
+		}
+
+		close(fd);
+	}
+}
+
+static void
+GSG_TrackballKeyTap(int key)
+{
+	Key_Event(key, true, true);
+	Key_Event(key, false, true);
+}
+
+static void
+GSG_TrackballPoll(void)
+{
+	static int menu_x, menu_y;
+	struct input_event ev;
+	ssize_t result;
+	int rel_x = 0;
+	int rel_y = 0;
+
+	GSG_TrackballTryOpen();
+
+	if (gsg_pad_tb_fd >= 0)
+	{
+		while ((result = read(gsg_pad_tb_fd, &ev, sizeof(ev))) == sizeof(ev))
+		{
+			if (ev.type == EV_REL)
+			{
+				if (ev.code == REL_Z)
+				{
+					rel_x += ev.value;
+				}
+				else if (ev.code == REL_RX)
+				{
+					rel_y += ev.value;
+				}
+			}
+		}
+
+		if (result < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+		{
+			close(gsg_pad_tb_fd);
+			gsg_pad_tb_fd = -1;
+		}
+	}
+
+	if (gsg_tb_fd >= 0)
+	{
+		while ((result = read(gsg_tb_fd, &ev, sizeof(ev))) == sizeof(ev))
+		{
+			if (ev.type == EV_REL)
+			{
+				if (ev.code == REL_X || ev.code == REL_Z)
+				{
+					rel_x += ev.value;
+				}
+				else if (ev.code == REL_Y || ev.code == REL_RX)
+				{
+					rel_y += ev.value;
+				}
+			}
+			else if (ev.type == EV_KEY && ev.value <= 1 &&
+				(ev.code == BTN_LEFT || ev.code == BTN_RIGHT || ev.code == BTN_MIDDLE))
+			{
+				int key = (ev.code == BTN_LEFT) ? K_MOUSE1 :
+					(ev.code == BTN_RIGHT) ? K_MOUSE2 : K_MOUSE3;
+
+				if (ev.value && cls.key_dest == key_menu)
+				{
+					if (ev.code == BTN_LEFT)
+					{
+						GSG_TrackballKeyTap(K_ENTER);
+					}
+					else if (ev.code == BTN_RIGHT)
+					{
+						GSG_TrackballKeyTap(K_ESCAPE);
+					}
+				}
+				else if (!(ev.value && cls.key_dest != key_game))
+				{
+					/* Releases always pass, so nothing sticks. */
+					Key_Event(key, ev.value, true);
+				}
+			}
+		}
+
+		if (result < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+		{
+			close(gsg_tb_fd);
+			gsg_tb_fd = -1;
+		}
+	}
+
+	if (cls.key_dest == key_game)
+	{
+		menu_x = menu_y = 0;
+
+		if ((rel_x || rel_y) && (int)cl_paused->value == 0)
+		{
+			mouse_x += rel_x;
+			mouse_y += rel_y;
+		}
+	}
+	else if (cls.key_dest == key_menu)
+	{
+		menu_x += rel_x;
+		menu_y += rel_y;
+
+		while (menu_y <= -GSG_TB_MENU_STEP)
+		{
+			GSG_TrackballKeyTap(K_UPARROW);
+			menu_y += GSG_TB_MENU_STEP;
+		}
+
+		while (menu_y >= GSG_TB_MENU_STEP)
+		{
+			GSG_TrackballKeyTap(K_DOWNARROW);
+			menu_y -= GSG_TB_MENU_STEP;
+		}
+
+		while (menu_x <= -GSG_TB_MENU_STEP)
+		{
+			GSG_TrackballKeyTap(K_LEFTARROW);
+			menu_x += GSG_TB_MENU_STEP;
+		}
+
+		while (menu_x >= GSG_TB_MENU_STEP)
+		{
+			GSG_TrackballKeyTap(K_RIGHTARROW);
+			menu_x -= GSG_TB_MENU_STEP;
+		}
+	}
+}
+
+static void
+GSG_TrackballShutdown(void)
+{
+	if (gsg_tb_fd >= 0)
+	{
+		ioctl(gsg_tb_fd, EVIOCGRAB, 0);
+		close(gsg_tb_fd);
+		gsg_tb_fd = -1;
+	}
+
+	if (gsg_pad_tb_fd >= 0)
+	{
+		close(gsg_pad_tb_fd);
+		gsg_pad_tb_fd = -1;
+	}
+}
+#endif /* GSG_TRACKBALL */
+
 /*
  * Updates the input queue state. Called every
  * frame by the client and does nearly all the
@@ -1017,6 +1347,10 @@ IN_Update(void)
 	/* Keep volume activity current every frame, so a press at startup
 	   (e.g. during the attract loop) is already known. */
 	GSG_ZadcDrain();
+#endif
+
+#ifdef GSG_TRACKBALL
+	GSG_TrackballPoll();
 #endif
 
 	/* Get and process an event */
@@ -3270,6 +3604,10 @@ IN_Shutdown(void)
 
 #ifdef GSG_VOLUME_FILTER
 	GSG_VolumeFilterShutdown();
+#endif
+
+#ifdef GSG_TRACKBALL
+	GSG_TrackballShutdown();
 #endif
 
 	const Uint32 subsystems = SDL_INIT_GAMECONTROLLER | SDL_INIT_HAPTIC;

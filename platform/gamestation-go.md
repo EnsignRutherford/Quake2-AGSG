@@ -177,7 +177,23 @@ hotplug event. On GameStation builds every game controller found at startup
 is opened and their events are merged, so both work at once with the same
 bindings. Pair the pad before starting the game; the log shows
 `Also enabled game controller N, 'LiteStar PC-GamePad'`. Its keypad digits
-and trackball are not handled.
+are not handled; its trackball is read as described below.
+
+## Trackball
+
+SDL's KMSDRM input never turns the built-in trackball ("XC Track Ball",
+which reports on `REL_Z`/`REL_RX` instead of `REL_X`/`REL_Y`) into mouse
+events, so `src/client/input/sdl2.c` reads the evdev node directly and feeds
+the mouse accumulators: free look works with the stock `sensitivity`,
+`m_yaw`, `m_pitch` and `freelook 1` settings. The node is grabbed so SDL
+cannot count the motion twice. The ball's left/right/middle buttons are
+MOUSE1/MOUSE2/MOUSE3 in game (bindable). In menus the ball moves the
+selection (arrow keys), left is Enter and right is Escape. The wireless pad's
+ball is read passively the same way (motion only).
+
+The ball only reports while its LED ring is switched on. Set
+`Q2_GSG_TRACKBALL_DEVICE=/dev/input/eventN` to force a node. The log shows
+`GameStation: trackball on ...` when it is found.
 
 ## Default controller bindings
 
@@ -196,6 +212,6 @@ defaults" in the controls menu restores these.
 - The direct presenter does not show 32-bit cinematics in full colour (they
   are shown through the 8-bit palette path) and gives no hardware overlay
   scaling.
-- No other device-specific input patches (volume buttons, trackball, keypad);
-  only SDL gamecontroller/keyboard input with the shared controller DB.
+- The trackball support is untested on hardware.
+- No other device-specific input patches (keypad digits); only SDL gamecontroller/keyboard input with the shared controller DB.
 - No OpenAL and no libcurl (downloads disabled).
